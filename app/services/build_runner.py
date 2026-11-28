@@ -55,7 +55,9 @@ def run_build(workspace_path, detection, timeout=600):
         result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired as e:
         subprocess.run(["docker", "kill", name], capture_output=True,check=False)
-        output = (e.output or b"").decode(errors="replace")
+        output = e.output or ""
+        if isinstance(output, bytes):
+            output = output.decode("utf-8", errors="replace")
         log_path.write_text(output)
         shutil.rmtree(copy_dir, ignore_errors=True)
         return BuildResult(status="timeout", duration_seconds=(time.monotonic() - start), commands=commands, log_path=str(log_path), log_tail=output[-2000:])
