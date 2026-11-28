@@ -1,5 +1,7 @@
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -23,6 +25,21 @@ def choose_commands(detection):
     
     return (BUILD_COMMANDS[detection.primary], None)
 
+def sandbox_user():
+    """Use the host's non-root identity on Linux for bind mounts."""
+    if sys.platform.startswith("linux"):
+        uid = os.getuid()
+        gid = os.getgid()
+
+        if uid == 0:
+            raise RuntimeError(
+                "Sandbox builds must run from a non-root host user"
+            )
+
+        return f"{uid}:{gid}"
+
+    return "builder"
+
 def docker_args(name, folder, commands):
     return ["docker", "run", "--rm", 
             "--network", "none", 
@@ -31,7 +48,7 @@ def docker_args(name, folder, commands):
             "--pids-limit", "512", 
             "--cap-drop", "ALL", 
             "--security-opt", "no-new-privileges", 
-            "--user", "builder",
+            "--user", sandbox_user(),
             "--name", name, 
             "-v", f"{folder}:/src", 
             IMAGE_NAME, 

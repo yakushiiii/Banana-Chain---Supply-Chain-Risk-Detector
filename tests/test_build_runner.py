@@ -155,7 +155,8 @@ def test_us_6_t_4_criterion_9_docker_args_are_locked_down():
     assert value_after("--pids-limit") == "512"
     assert value_after("--cap-drop") == "ALL"
     assert value_after("--security-opt") == "no-new-privileges"
-    assert value_after("--user") == "builder"
+    assert value_after("--user") == build_runner.sandbox_user()
+    assert value_after("--user").split(":")[0] not in {"0", "root"}
     assert value_after("--name") == "banana-build-test"
     assert value_after("-v") == "/tmp/repo:/src"
     assert args.index("--user") < args.index(IMAGE_NAME)   # flags must come before the image
@@ -173,3 +174,33 @@ def test_docker_missing_returns_failed(tmp_path, monkeypatch):
     r = run_build(tmp_path, detection("make"))
     assert r.status == "failed"
     assert "Docker" in r.log_tail
+
+def test_sandbox_user_windows(monkeypatch):
+    monkeypatch.setattr(build_runner.sys, "platform", "win32")
+
+    assert build_runner.sandbox_user() == "builder"
+
+
+def test_sandbox_user_linux(monkeypatch):
+    monkeypatch.setattr(build_runner.sys, "platform", "linux")
+    monkeypatch.setattr(
+        build_runner.os, "getuid", lambda: 1001, raising=False
+    )
+    monkeypatch.setattr(
+        build_runner.os, "getgid", lambda: 1001, raising=False
+    )
+
+    assert build_runner.sandbox_user() == "1001:1001"
+
+
+def test_sandbox_user_rejects_root(monkeypatch):
+    monkeypatch.setattr(build_runner.sys, "platform", "linux")
+    monkeypatch.setattr(
+        build_runner.os, "getuid", lambda: 0, raising=False
+    )
+    monkeypatch.setattr(
+        build_runner.os, "getgid", lambda: 0, raising=False
+    )
+
+    with pytest.raises(RuntimeError):
+        build_runner.sandbox_user()
