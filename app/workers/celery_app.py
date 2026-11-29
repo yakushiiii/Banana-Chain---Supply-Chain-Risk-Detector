@@ -199,6 +199,7 @@ def scan_repository(
                 "vulns_ok": True,
                 "components": rows,
                 "findings": findings,
+                "sbom": sbom,
             }
 
     except Exception:
