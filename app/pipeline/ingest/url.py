@@ -8,7 +8,6 @@ REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 class InvalidRepoUrl(ValueError):
     """Raised when a repository URL fails validation or normalization."""
 
-    pass
 
 
 def validate_and_normalize_github_url(raw_url: str) -> tuple[str, str, str]:
@@ -95,7 +94,7 @@ def validate_and_normalize_github_url(raw_url: str) -> tuple[str, str, str]:
         )
 
     # Strip optional .git suffix
-    repo = repo_segment[:-4] if repo_segment.endswith(".git") else repo_segment
+    repo = repo_segment.removesuffix(".git")
 
     # Validate repo name
     if not REPO_RE.match(repo):
