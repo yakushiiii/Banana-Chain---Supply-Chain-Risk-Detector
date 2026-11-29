@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.schemas.component import Component as NormalizedComponent
 from models import Component as ComponentRow
-from models import Sbom
+from models import ComponentVulnerability, Sbom, Scan
 
 DEFAULT_BATCH_SIZE = 500
 
@@ -91,39 +91,97 @@ def save_sbom(
     session_factory: sessionmaker | None = None,
     batch_size: int = DEFAULT_BATCH_SIZE,
 ) -> UUID:
-    """Save one CycloneDX document and all its components in one transaction.
+    """Save an SBOM and its components atomically."""
 
-    The scan must already exist. A repeat save replaces the scan's component
-    set instead of duplicating it. PostgreSQL's unique (sbom_id, purl) index
-    protects against duplicate non-null PURLs in a single save; normalized
-    components should be deduplicated before calling this function.
-
-    Returns the persistent SBOM ID. A failed insert rolls back the raw JSON,
-    delete, and all batches together. Each batch is one ORM bulk INSERT.
-    """
     if not isinstance(raw_doc, Mapping) or raw_doc.get("bomFormat") != "CycloneDX":
         raise ValueError("Expected a CycloneDX document")
+
     spec_version = raw_doc.get("specVersion")
+
     if not isinstance(spec_version, str) or not spec_version:
         raise ValueError("CycloneDX specVersion is required")
+
     if batch_size < 1:
         raise ValueError("batch_size must be positive")
 
-    factory = session_factory if session_factory is not None else _default_session_factory()
+    factory = (
+        session_factory
+        if session_factory is not None
+        else _default_session_factory()
+    )
+
     with factory.begin() as session:
-        # Lock the existing parent row to serialize repeat saves of a scan.
-        sbom = session.scalar(select(Sbom).where(Sbom.scan_id == scan_id).with_for_update())
+        scan = session.get(
+            Scan,
+            scan_id,
+            with_for_update=True,
+        )
+
+        if scan is None:
+            raise ValueError("Scan record not found.")
+
+        sbom = session.scalar(
+            select(Sbom)
+            .where(Sbom.scan_id == scan_id)
+            .with_for_update()
+        )
+
         if sbom is None:
-            sbom = Sbom(scan_id=scan_id, spec_version=spec_version, raw=deepcopy(dict(raw_doc)))
+            sbom = Sbom(
+                scan_id=scan_id,
+                spec_version=spec_version,
+                raw=deepcopy(dict(raw_doc)),
+            )
+
             session.add(sbom)
             session.flush()
+
         else:
+            existing_match = session.scalar(
+                select(ComponentVulnerability.id)
+                .join(
+                    ComponentRow,
+                    ComponentVulnerability.component_id
+                    == ComponentRow.id,
+                )
+                .where(ComponentRow.sbom_id == sbom.id)
+                .limit(1)
+            )
+
+            if existing_match is not None:
+                raise ValueError(
+                    "Cannot replace SBOM components with "
+                    "existing vulnerability matches."
+                )
+
+            assessed_component = session.scalar(
+                select(ComponentRow.id)
+                .where(
+                    ComponentRow.sbom_id == sbom.id,
+                    ComponentRow.assessment_status != "not_assessed",
+                )
+                .limit(1)
+            )
+
+            if assessed_component is not None:
+                raise ValueError(
+                    "Cannot replace previously assessed SBOM components."
+                )
+
             sbom.spec_version = spec_version
             sbom.raw = deepcopy(dict(raw_doc))
             session.flush()
 
-        session.execute(delete(ComponentRow).where(ComponentRow.sbom_id == sbom.id))
-        rows = (_component_row(component, sbom.id) for component in components)
+            session.execute(
+                delete(ComponentRow).where(
+                    ComponentRow.sbom_id == sbom.id
+                )
+            )
+
+        rows = (
+            _component_row(component, sbom.id)
+            for component in components
+        )
 
         bulk_insert_components(
             session,

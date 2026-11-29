@@ -13,7 +13,14 @@ from sqlalchemy.orm import sessionmaker
 
 from app.schemas.component import Component as NormalizedComponent
 from app.services.sbom_persistence import save_sbom
-from models import Component, Project, Sbom, Scan
+from models import (
+    Component,
+    ComponentVulnerability,
+    Project,
+    Sbom,
+    Scan,
+    Vulnerability,
+)
 
 
 def component(name: str, purl: str | None = None) -> NormalizedComponent:
@@ -208,3 +215,93 @@ def test_scan_pipeline_uses_bulk_inserts(
         ).all()
 
         assert len(components) == count
+
+def test_repeat_save_preserves_assessed_components(scan_context):
+    factory, scan_id = scan_context
+
+    sbom_id = save_sbom(
+        scan_id,
+        raw_doc(1),
+        [component("original", "pkg:pypi/original@1")],
+        session_factory=factory,
+    )
+
+    with factory.begin() as session:
+        saved = session.scalar(
+            select(Component).where(Component.sbom_id == sbom_id)
+        )
+
+        original_id = saved.id
+        saved.assessment_status = "assessed"
+        saved.risk_score = 4.3
+        saved.risk_band = "medium"
+
+    with pytest.raises(ValueError, match="previously assessed"):
+        save_sbom(
+            scan_id,
+            raw_doc(2),
+            [component("replacement")],
+            session_factory=factory,
+        )
+
+    with factory() as session:
+        saved = session.get(Component, original_id)
+        assert saved.name == "original"
+        assert saved.assessment_status == "assessed"
+        assert saved.risk_score == pytest.approx(4.3)
+        assert session.get(Sbom, sbom_id).raw == raw_doc(1)
+
+def test_repeat_save_preserves_vulnerability_matches(scan_context):
+    factory, scan_id = scan_context
+
+    sbom_id = save_sbom(
+        scan_id,
+        raw_doc(1),
+        [component("original", "pkg:pypi/original@1")],
+        session_factory=factory,
+    )
+
+    advisory_id = f"OSV-ISSUE78-{uuid4().hex}"
+
+    try:
+        with factory.begin() as session:
+            saved = session.scalar(
+                select(Component).where(Component.sbom_id == sbom_id)
+            )
+
+            original_id = saved.id
+
+            advisory = Vulnerability(
+                osv_id=advisory_id,
+                severity_band="high",
+            )
+
+            match = ComponentVulnerability(
+                component=saved,
+                vulnerability=advisory,
+            )
+
+            session.add(match)
+            session.flush()
+            match_id = match.id
+
+        with pytest.raises(ValueError, match="existing vulnerability matches"):
+            save_sbom(
+                scan_id,
+                raw_doc(2),
+                [component("replacement")],
+                session_factory=factory,
+            )
+
+        with factory() as session:
+            assert session.get(Component, original_id) is not None
+            assert session.get(ComponentVulnerability, match_id) is not None
+            assert session.get(Sbom, sbom_id).raw == raw_doc(1)
+
+    finally:
+        with factory.begin() as session:
+            session.execute(
+                delete(Vulnerability).where(
+                    Vulnerability.osv_id == advisory_id
+                )
+            )
