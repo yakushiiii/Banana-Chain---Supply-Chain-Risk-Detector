@@ -3,15 +3,16 @@
 ScanCreate intentionally continues to accept missing URLs for legacy upload flows.
 """
 
-import re
 from uuid import UUID
 
 from pydantic import BaseModel, HttpUrl, field_validator
 
+from app.pipeline.ingest.url import (
+    InvalidRepoUrl,
+    validate_and_normalize_github_url,
+)
+
 from .scan import ScanStatus
-
-
-_REPO_SEGMENT = re.compile(r"[A-Za-z0-9_.-]+\Z")
 
 
 class RepoScanCreate(BaseModel):
@@ -19,43 +20,15 @@ class RepoScanCreate(BaseModel):
 
     repo_url: HttpUrl
 
-    @field_validator("repo_url")
+    @field_validator("repo_url", mode="before")
     @classmethod
-    def validate_repo_url(cls, url: HttpUrl) -> HttpUrl:
-        if (
-            url.scheme != "https"
-            or url.host != "github.com"
-            or url.port not in (None, 443)
-            or url.username is not None
-            or url.password is not None
-            or url.query is not None
-            or url.fragment is not None
-        ):
-            raise ValueError("Provide an HTTPS github.com repository URL")
+    def validate_repo_url(cls, raw_url: str) -> str:
+        try:
+            _, owner, name = validate_and_normalize_github_url(raw_url)
+        except InvalidRepoUrl as exc:
+            raise ValueError(str(exc)) from exc
 
-        segments = (url.path or "").strip("/").split("/")
-        if len(segments) != 2:
-            raise ValueError("Repository URL must contain an owner and repository name")
-
-        owner, name = segments
-        if name.endswith(".git"):
-            name = name[:-4]
-
-        if (
-            not owner
-            or not name
-            or owner in (".", "..")
-            or name in (".", "..")
-            or not _REPO_SEGMENT.fullmatch(owner)
-            or not _REPO_SEGMENT.fullmatch(name)
-            or len(owner) > 255
-            or len(name) > 255
-        ):
-            raise ValueError("Repository URL has an invalid owner or repository name")
-
-        # GitHub repository paths are case-insensitive. Canonical URLs prevent
-        # two Project rows for case/trailing-slash/.git variations of one repo.
-        return HttpUrl(f"https://github.com/{owner.lower()}/{name.lower()}")
+        return f"https://github.com/{owner.lower()}/{name.lower()}"
 
 
 class ScanAccepted(BaseModel):

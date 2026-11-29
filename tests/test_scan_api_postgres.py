@@ -4,7 +4,7 @@ Run explicitly with: python -m pytest tests/test_scan_api_postgres.py -q
 The shared engine fixture upgrades and downgrades Alembic on this database.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
@@ -51,7 +51,7 @@ def test_scan_api_project_scan_sbom_polling_with_postgres(engine, monkeypatch):
             with Session(engine) as session:
                 scan = session.get(Scan, first_id)
                 scan.status = "succeeded"  # legacy terminal status supported by both revisions
-                scan.finished_at = datetime.now(timezone.utc)
+                scan.finished_at = datetime.now(UTC)
                 sbom = Sbom(scan_id=first_id, spec_version="1.6", raw={})
                 session.add(sbom)
                 session.flush()

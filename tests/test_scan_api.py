@@ -4,7 +4,7 @@ PostgreSQL/Alembic baseline tests remain in tests/test_models.py. Tests here
 verify FastAPI contracts and SQLAlchemy behavior without needing Redis/Syft.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -175,7 +175,7 @@ def test_completed_scan_returns_saved_component_count(api_fixture):
         scan = session.get(Scan, UUID(created["scan_id"]))
         # In the initial schema, the legacy succeeded value denotes completion.
         scan.status = "succeeded"
-        scan.finished_at = datetime.now(timezone.utc)
+        scan.finished_at = datetime.now(UTC)
         sbom = Sbom(scan_id=scan.id, spec_version="1.6", raw={})
         session.add(sbom)
         session.flush()
@@ -214,3 +214,30 @@ def test_existing_upload_contract_remains_optional():
     assert str(RepoScanCreate(repo_url="https://github.com/org/repo").repo_url) == (
         "https://github.com/org/repo"
     )
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://github.com:443/pallets/flask",
+        "https://github.com/pallets/../flask",
+        "https://github.com/pallets//flask",
+        "https://github.com/invalid_owner/flask",
+        f"https://github.com/{'a' * 40}/flask",
+        f"https://github.com/pallets/{'a' * 101}",
+    ],
+)
+def test_async_schema_enforces_shared_url_rules(url):
+    from pydantic import ValidationError
+
+    from app.schemas.repo_scan import RepoScanCreate
+
+    with pytest.raises(ValidationError):
+        RepoScanCreate(repo_url=url)
+def test_async_schema_preserves_canonical_url():
+    from app.schemas.repo_scan import RepoScanCreate
+
+    request = RepoScanCreate(
+        repo_url="https://GITHUB.COM/PSF/Requests.git/"
+    )
+
+    assert str(request.repo_url) == "https://github.com/psf/requests"

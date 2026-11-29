@@ -1,7 +1,8 @@
 """Asynchronous scan creation and polling endpoints (Issue #34)."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import lru_cache
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, HTTPException
@@ -71,16 +72,20 @@ def _find_or_create_project(session: Session, url: str) -> Project:
     },
 )
 def create_scan(
-    request: RepoScanCreate = Body(
-        ...,
-        openapi_examples={
-            "github": {
-                "summary": "Scan a public GitHub repository",
-                "value": {"repo_url": "https://github.com/psf/requests"},
-            }
-        },
-    ),
-    session: Session = Depends(get_session),
+    request: Annotated[
+        RepoScanCreate,
+        Body(
+            openapi_examples={
+                "github": {
+                    "summary": "Scan a public GitHub repository",
+                    "value": {
+                        "repo_url": "https://github.com/psf/requests"
+                    },
+                }
+            },
+        ),
+    ],
+    session: Annotated[Session, Depends(get_session)],
 ) -> ScanAccepted:
     url = str(request.repo_url)
     try:
@@ -100,7 +105,7 @@ def create_scan(
         # Avoid leaving an unprocessable job permanently in `queued`.
         scan.status = "failed"
         scan.error_message = "Scan job could not be queued"
-        scan.finished_at = datetime.now(timezone.utc)
+        scan.finished_at = datetime.now(UTC)
         session.commit()
         raise HTTPException(status_code=503, detail="Scan queue unavailable") from exc
 
@@ -131,7 +136,10 @@ def create_scan(
         404: {"description": "Scan ID not found"},
     },
 )
-def get_scan(scan_id: UUID, session: Session = Depends(get_session)) -> ScanRead:
+def get_scan(
+    scan_id: UUID,
+    session: Annotated[Session, Depends(get_session)],
+) -> ScanRead:
     scan = session.scalar(
         select(Scan).options(joinedload(Scan.project)).where(Scan.id == scan_id)
     )
