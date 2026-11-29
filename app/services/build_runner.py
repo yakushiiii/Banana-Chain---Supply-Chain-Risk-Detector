@@ -22,7 +22,7 @@ def choose_commands(detection):
 
     if detection.primary not in BUILD_COMMANDS:
         return (None, "unsupported")
-    
+
     return (BUILD_COMMANDS[detection.primary], None)
 
 def sandbox_user():
@@ -41,17 +41,17 @@ def sandbox_user():
     return "builder"
 
 def docker_args(name, folder, commands):
-    return ["docker", "run", "--rm", 
-            "--network", "none", 
-            "--memory", "2g", 
-            "--cpus", "2", 
-            "--pids-limit", "512", 
-            "--cap-drop", "ALL", 
-            "--security-opt", "no-new-privileges", 
+    return ["docker", "run", "--rm",
+            "--network", "none",
+            "--memory", "2g",
+            "--cpus", "2",
+            "--pids-limit", "512",
+            "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges",
             "--user", sandbox_user(),
-            "--name", name, 
-            "-v", f"{folder}:/src", 
-            IMAGE_NAME, 
+            "--name", name,
+            "-v", f"{folder}:/src",
+            IMAGE_NAME,
             "sh", "-c", " && ".join(commands)]
 
 def run_build(workspace_path, detection, timeout=600):
@@ -88,10 +88,10 @@ def run_build(workspace_path, detection, timeout=600):
     log_path.write_text(output)
     status = "success" if result.returncode == 0 else "failed"
     shutil.rmtree(copy_dir, ignore_errors=True)
-    
+
     return BuildResult(
-        status=status, 
-        exit_code=result.returncode, 
+        status=status,
+        exit_code=result.returncode,
         duration_seconds=duration_seconds,
         commands=commands,
         log_path=str(log_path),

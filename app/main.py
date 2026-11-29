@@ -16,6 +16,10 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
 from app import run_grype, run_syft
+from app.pipeline.ingest.url import (
+    InvalidRepoUrl,
+    validate_and_normalize_github_url,
+)
 from app.schemas import ScanContext
 from app.services.build_detect import detect_build
 from app.services.clone import CloneError, clone_repo
@@ -52,6 +56,12 @@ def scan_project(
 
     if url and files:
         raise ScanError("Choose either a URL or upload files.", 400)
+
+    if url:
+        try:
+            url, _owner, _repo = validate_and_normalize_github_url(url)
+        except InvalidRepoUrl as e:
+            raise ScanError(str(e), 422) from e
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
