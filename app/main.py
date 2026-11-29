@@ -16,6 +16,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
 from app import run_grype, run_syft
+from app.api.scans import router as scans_router
 from app.pipeline.ingest.url import (
     InvalidRepoUrl,
     validate_and_normalize_github_url,
@@ -25,6 +26,7 @@ from app.services.build_detect import detect_build
 from app.services.clone import CloneError, clone_repo
 
 app = FastAPI(title="Banana Chain: Supply Chain Risk Detector")
+app.include_router(scans_router)
 templates = Jinja2Templates(directory="templates")
 
 

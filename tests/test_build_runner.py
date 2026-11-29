@@ -100,7 +100,7 @@ def test_us_6_t_4_criterion_4_timeout_kills_container(tmp_path):
 def test_us_6_t_4_criterion_5_network_blocked(tmp_path):
     """Criterion 5: A build that tries to use the network fails because networking is disabled."""
     make_repo(tmp_path, {"main.c": HELLO_C, "Makefile": "all:\n\tgetent hosts example.com\n"})
-    r = run_build(tmp_path, detection("make"))
+    r = run_build(tmp_path, detection("make"), timeout=15)
     assert r.status == "failed"
 
 

@@ -15,3 +15,7 @@ httpx2
 ruff
 redis
 requests
+
+# Async scan API (Issue #34)
+celery[redis]
+httpx
