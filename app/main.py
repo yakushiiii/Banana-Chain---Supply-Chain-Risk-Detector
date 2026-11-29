@@ -5,23 +5,135 @@ from pathlib import Path
 from typing import Annotated
 
 from celery.result import AsyncResult
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    UploadFile,
+)
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
+from sqlalchemy.orm import Session
 
-import run_syft
-import vulns
+from app import run_grype, run_syft
+from app.api.scans import create_scan, get_session
+from app.api.scans import router as scans_router
+from app.pipeline.ingest.url import (
+    InvalidRepoUrl,
+    validate_and_normalize_github_url,
+)
 from app.schemas import ScanContext
+from app.schemas.repo_scan import RepoScanCreate
+from app.services.build_detect import detect_build
 from app.services.clone import CloneError, clone_repo
 from app.workers.celery_app import celery_app, scan_repository
 
 app = FastAPI(title="Banana Chain: Supply Chain Risk Detector")
+app.include_router(scans_router)
 templates = Jinja2Templates(directory="templates")
 SCAN_UPLOAD_ROOT = Path(tempfile.gettempdir()) / "banana-chain-scans"
 
 
+class ScanError(Exception):
+    """Something went wrong during a scan."""
+
+    def __init__(self, message: str, status_code: int = 500) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+def scan_project(
+    url: str | None,
+    files: list[UploadFile] | None,
+) -> tuple[dict, list[dict]]:
+    """Shared by /results and /api/scan.
+
+    Save or clone, detect the build system, run Syft, and run Grype.
+    Returns (sbom, findings). Raises ScanError with a user-friendly message.
+    """
+    # Browsers send an empty file when nothing was picked.
+    files = [f for f in (files or []) if f.filename]
+    url = url.strip() if url else None
+    scan_id = uuid.uuid4()
+
+    if not url and not files:
+        raise ScanError("Enter a URL or upload files.", 400)
+
+    if url and files:
+        raise ScanError("Choose either a URL or upload files.", 400)
+
+    if url:
+        try:
+            url, _owner, _repo = validate_and_normalize_github_url(url)
+        except InvalidRepoUrl as e:
+            raise ScanError(str(e), 422) from e
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+
+        if files:
+            for f in files:
+                dest = tmp_dir / Path(f.filename).name
+                with open(dest, "wb") as out:
+                    shutil.copyfileobj(f.file, out)
+
+            ctx = ScanContext(
+                scan_id=scan_id,
+                workspace_path=tmp_dir,
+            )
+            ctx.build_system = detect_build(ctx.workspace_path)
+
+        else:
+            try:
+                ctx = ScanContext(
+                    scan_id=scan_id,
+                    repo_url=url,
+                    workspace_path=tmp_dir / str(scan_id),
+                )
+                clone_repo(ctx)
+                ctx.build_system = detect_build(ctx.workspace_path)
+
+            except ValidationError as e:
+                raise ScanError(
+                    "Enter a valid GitHub repo URL, like https://github.com/owner/repo.",
+                    400,
+                ) from e
+
+            except CloneError as e:
+                print("Clone failed:", e)
+                raise ScanError(e.message, e.error_code) from e
+
+        try:
+            sbom = run_syft.generate_sbom(tmp_dir)
+
+        except Exception as e:
+            print("Syft failed:", e)
+            raise ScanError(
+                "There was an unforeseen error with one or more of your files."
+            ) from e
+
+        try:
+            findings = run_grype.scan_sbom(sbom)
+
+        except run_grype.GrypeError as e:
+            print("Grype failed:", e)
+            raise ScanError(
+                "We couldn't check this project for vulnerabilities. Please try again."
+            ) from e
+
+    return sbom, findings
+
+
 def error_page(request: Request, message: str):
-    return templates.TemplateResponse(request, "main.html", {"error": message})
+    return templates.TemplateResponse(
+        request,
+        "main.html",
+        {"error": message},
+    )
 
 
 @app.get("/")
@@ -40,64 +152,43 @@ def results(
     url: Annotated[str | None, Form()] = None,
     files: Annotated[list[UploadFile] | None, File()] = None,
 ):
-    # Keep the server-rendered route synchronous for backwards compatibility.
-    files = [f for f in (files or []) if f.filename]
-    url = url.strip() if url else None
-    scan_id = uuid.uuid4()
+    try:
+        sbom, findings = scan_project(url, files)
 
-    if not url and not files:
-        return error_page(request, "Enter a URL or upload files.")
-    if url and files:
-        return error_page(request, "Choose either a URL or upload files.")
+    except ScanError as e:
+        return error_page(request, e.message)
 
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp_dir = Path(tmp)
-        if files:
-            for f in files:
-                dest = tmp_dir / Path(f.filename).name
-                with open(dest, "wb") as out:
-                    shutil.copyfileobj(f.file, out)
-        else:
-            try:
-                ctx = ScanContext(
-                    scan_id=scan_id,
-                    repo_url=url,
-                    workspace_path=tmp_dir / str(scan_id),
-                )
-                clone_repo(ctx)
-            except ValidationError:
-                return error_page(
-                    request,
-                    "Enter a valid GitHub repo URL, like https://github.com/owner/repo.",
-                )
-            except CloneError as e:
-                return error_page(request, e.message)
+    rows = run_grype.rows_from_findings(sbom, findings)
 
-        try:
-            sbom = run_syft.generate_sbom(tmp_dir)
-        except Exception:
-            return error_page(
-                request,
-                "There was an unforeseen error with one or more of your files.",
-            )
-
-        rows, vulns_ok = vulns.build_rows(sbom)
-        return templates.TemplateResponse(
-            request,
-            "results.html",
-            {"sbom": sbom, "rows": rows, "vulns_ok": vulns_ok},
-        )
+    return templates.TemplateResponse(
+        request,
+        "results.html",
+        {
+            "sbom": sbom,
+            "rows": rows,
+            "vulns_ok": True,
+            "vulns": findings,
+            "findings_text": run_grype.format_findings(findings),
+        },
+    )
 
 
-def _save_uploads(files: list[UploadFile], scan_id: uuid.UUID) -> Path:
+def _save_uploads(
+    files: list[UploadFile],
+    scan_id: uuid.UUID,
+) -> Path:
     scan_dir = SCAN_UPLOAD_ROOT / str(scan_id)
     scan_dir.mkdir(parents=True, exist_ok=False)
 
     try:
         for file in files:
-            destination = scan_dir / Path(file.filename or "upload").name
+            destination = scan_dir / Path(
+                file.filename or "upload"
+            ).name
+
             with destination.open("wb") as out:
                 shutil.copyfileobj(file.file, out)
+
     except Exception:
         shutil.rmtree(scan_dir, ignore_errors=True)
         raise
@@ -107,6 +198,7 @@ def _save_uploads(files: list[UploadFile], scan_id: uuid.UUID) -> Path:
 
 @app.post("/api/scan")
 def api_scan(
+    session: Annotated[Session, Depends(get_session)],
     url: Annotated[str | None, Form()] = None,
     files: Annotated[list[UploadFile] | None, File()] = None,
 ):
@@ -114,31 +206,53 @@ def api_scan(
     url = url.strip() if url else None
 
     if not url and not files:
-        raise HTTPException(400, "Enter a URL or upload files.")
+        raise HTTPException(
+            400, "Enter a URL or upload files."
+        )
 
     if url and files:
-        raise HTTPException(400, "Choose either a URL or upload files.")
+        raise HTTPException(
+            400, "Choose either a URL or upload files."
+        )
 
+    # Repository scans use the existing database-backed API.
+    if url:
+        try:
+            request = RepoScanCreate(repo_url=url)
+        except ValidationError as exc:
+            raise HTTPException(
+                422, exc.errors()[0]["msg"]
+            ) from exc
+
+        accepted = create_scan(request, session)
+
+        return {
+            "scan_id": str(accepted.scan_id),
+            "task_id": str(accepted.scan_id),
+            "status": "queued",
+        }
+
+    # Uploaded files retain Samuel's asynchronous workflow.
     scan_id = uuid.uuid4()
-    upload_dir = _save_uploads(files, scan_id) if files else None
+    upload_dir = _save_uploads(files, scan_id)
 
     try:
         task = scan_repository.apply_async(
             args=[
                 str(scan_id),
-                url,
-                str(upload_dir) if upload_dir else None,
+                None,
+                str(upload_dir),
             ],
             task_id=str(scan_id),
         )
-    except Exception:
-        if upload_dir:
-            shutil.rmtree(upload_dir, ignore_errors=True)
+
+    except Exception as exc:
+        shutil.rmtree(upload_dir, ignore_errors=True)
 
         raise HTTPException(
             503,
             "The scan queue is unavailable. Please try again.",
-        )
+        ) from exc
 
     return {
         "scan_id": str(scan_id),
@@ -150,36 +264,44 @@ def api_scan(
 @app.get("/api/scan/{task_id}")
 def scan_status(task_id: str):
     result = AsyncResult(task_id, app=celery_app)
-    meta = result.info if isinstance(result.info, dict) else {}
 
-    if result.state == "PENDING":
-        return {
-            "task_id": task_id,
-            "status": "queued",
-        }
+    try:
+        state = result.state
+        info = result.info
+        meta = info if isinstance(info, dict) else {}
 
-    if result.state in {"STARTED", "PROGRESS"}:
-        return {
-            "task_id": task_id,
-            "status": meta.get("status", "running"),
-            "phase": meta.get("phase"),
-        }
+        if state == "PENDING":
+            return {
+                "task_id": task_id,
+                "status": "queued",
+            }
 
-    if result.state == "SUCCESS":
-        return {
-            "task_id": task_id,
-            "status": "done",
-            "result": result.result,
-        }
+        if state in {"STARTED", "PROGRESS", "RETRY"}:
+            return {
+                "task_id": task_id,
+                "status": "running",
+                "phase": meta.get("phase"),
+            }
 
-    if result.state == "FAILURE":
-        error = meta.get("error") if isinstance(meta, dict) else None
+        if state == "SUCCESS":
+            return {
+                "task_id": task_id,
+                "status": "done",
+                "result": result.result,
+            }
 
-        return {
-            "task_id": task_id,
-            "status": "failed",
-            "error": error or "Scan failed.",
-        }
+        if state in {"FAILURE", "REVOKED"}:
+            return {
+                "task_id": task_id,
+                "status": "failed",
+                "error": "Scan failed. Please try again.",
+            }
+
+    except Exception as exc:
+        raise HTTPException(
+            503,
+            "The scan status service is unavailable.",
+        ) from exc
 
     return {
         "task_id": task_id,

@@ -13,9 +13,9 @@ GIT = ["git"]
 
 class CloneError(Exception):
     """Exception raised for failed repo clone"""
-    def __init__(self, message, error_code):    
+    def __init__(self, message, error_code):
         self.message = message
-        self.error_code = error_code    
+        self.error_code = error_code
         super().__init__(self.message)
 
     def __str__(self):
@@ -25,7 +25,7 @@ class CloneError(Exception):
 def parse_github_url(url):
     cleaned_url= GITHUB_URL.fullmatch(url.strip())
     if not cleaned_url:
-        raise(CloneError(f"Invalid Github repo: {url!r}.", 400))
+        raise CloneError(f"Enter a valid GitHub URL, like https://github.com/owner/repo. Got: {url!r}", 400)
     owner = cleaned_url.group(1)
     repo = cleaned_url.group(2)
     return (owner, repo)
@@ -37,7 +37,7 @@ def check_repo(owner, repo, max_kb, token=None):
         "X-Github-Api-Version": "2022-11-28"
     }
 
-    if token: 
+    if token:
         headers["Authorization"] = f"Bearer {token}"
     try:
         response = requests.get(endpoint, headers = headers, timeout = 10)
@@ -74,10 +74,10 @@ def clone_repo(ctx, max_mb=MAX_MB, timeout=TIMEOUT, token=None):
         _, stderr = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as e:
         if os.name == "nt":
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False)
         else:
             try:
-                os.killpg(proc.pid, signal.SIGKILL) 
+                os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
         proc.communicate()
@@ -95,14 +95,7 @@ def clone_repo(ctx, max_mb=MAX_MB, timeout=TIMEOUT, token=None):
     if sha_result.returncode != 0:
         shutil.rmtree(dest, ignore_errors=True)
         raise CloneError(f"Could not read commit SHA: {sha_result.stderr[:200]}", 500)
-    
+
     ctx.commit_sha = sha_result.stdout.strip()
 
     return dest
-
-    
-
-
-
-    
-        

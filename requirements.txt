@@ -8,4 +8,14 @@ psycopg[binary]
 pytest
 pydantic-settings
 psutil
+
+cyclonedx-python-lib[json-validation]
+uvicorn[standard]
+httpx2
+ruff
+redis
+requests
+
+# Async scan API (Issue #34)
 celery[redis]
+httpx

@@ -1,28 +1,45 @@
+"""Background repository and uploaded-file scanning."""
+
+import logging
 import os
 import shutil
 import tempfile
 from pathlib import Path
+from uuid import UUID
 
 from celery import Celery
 
-import run_syft
-import vulns
+from app import run_grype, run_syft
+from app.pipeline.ingest.url import (
+    validate_and_normalize_github_url,
+)
 from app.schemas import ScanContext
-from app.services.clone import CloneError, clone_repo
+from app.services.build_detect import detect_build
+from app.services.clone import clone_repo
+from app.services.scan_persistence import (
+    fail_scan,
+    persist_scan_results,
+    start_scan,
+    update_scan_status,
+)
 
+logger = logging.getLogger(__name__)
+
+SCAN_UPLOAD_ROOT = (
+    Path(tempfile.gettempdir()) / "banana-chain-scans"
+)
 
 celery_app = Celery(
     "banana_chain",
     broker=os.getenv(
         "CELERY_BROKER_URL",
-        "redis://127.0.0.1:6379/0",
+        os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0"),
     ),
     backend=os.getenv(
         "CELERY_RESULT_BACKEND",
         "redis://127.0.0.1:6379/1",
     ),
 )
-
 
 celery_app.conf.update(
     task_track_started=True,
@@ -51,121 +68,158 @@ def _status(task, status: str, **extra):
 def scan_repository(
     self,
     scan_id: str,
-    repo_url: str | None,
-    upload_dir: str | None,
+    repo_url: str | None = None,
+    upload_dir: str | None = None,
 ):
-    """Run the scan away from the HTTP request and publish coarse progress states."""
+    """Process a database-backed scan or uploaded files."""
 
-    try:
+    scan_uuid = UUID(scan_id)
+    database_scan = repo_url is None and upload_dir is None
+    database_started = False
+    upload_path = None
+    commit_sha = None
+
+    def progress(phase: str, db_status: str):
+        if database_started:
+            update_scan_status(scan_uuid, db_status)
+
         _status(
             self,
             "running",
             scan_id=scan_id,
+            phase=phase,
         )
 
+    try:
+        if database_scan:
+            repo_url = start_scan(scan_uuid)
+            database_started = True
+
+        if bool(repo_url) == bool(upload_dir):
+            raise ValueError(
+                "Provide exactly one scan source."
+            )
+
         with tempfile.TemporaryDirectory(
-            prefix=f"scan-{scan_id}-"
+            prefix=f"scan-{scan_uuid}-"
         ) as tmp:
             tmp_dir = Path(tmp)
 
             if repo_url:
-                _status(
-                    self,
-                    "running",
-                    phase="cloning",
-                    scan_id=scan_id,
+                progress("cloning", "cloning")
+
+                normalized_url, _, _ = (
+                    validate_and_normalize_github_url(
+                        repo_url
+                    )
                 )
 
                 ctx = ScanContext(
-                    scan_id=scan_id,
-                    repo_url=repo_url,
+                    scan_id=scan_uuid,
+                    repo_url=normalized_url,
                     workspace_path=tmp_dir / "repo",
                 )
 
                 clone_repo(ctx)
+                commit_sha = ctx.commit_sha
 
             else:
-                _status(
-                    self,
-                    "running",
-                    phase="preparing",
-                    scan_id=scan_id,
-                )
+                progress("preparing", "scanning")
 
-                source = Path(upload_dir or "")
+                expected = (
+                    SCAN_UPLOAD_ROOT / str(scan_uuid)
+                ).resolve()
 
-                if not source.is_dir():
-                    raise RuntimeError(
-                        "Uploaded scan files are no longer available."
+                source = Path(upload_dir).resolve()
+
+                if source != expected or not source.is_dir():
+                    raise ValueError(
+                        "Uploaded scan files are unavailable."
                     )
+
+                upload_path = source
 
                 for item in source.iterdir():
                     destination = tmp_dir / item.name
 
                     if item.is_dir():
-                        shutil.copytree(
-                            item,
-                            destination,
-                        )
+                        shutil.copytree(item, destination)
                     else:
-                        shutil.copy2(
-                            item,
-                            destination,
-                        )
+                        shutil.copy2(item, destination)
 
-            _status(
-                self,
-                "running",
-                phase="scanning",
-                scan_id=scan_id,
+                ctx = ScanContext(
+                    scan_id=scan_uuid,
+                    workspace_path=tmp_dir,
+                )
+
+            progress("detecting build system", "scanning")
+
+            ctx.build_system = detect_build(
+                ctx.workspace_path
             )
 
-            sbom = run_syft.generate_sbom(tmp_dir)
+            progress("scanning", "scanning")
 
-            _status(
-                self,
-                "running",
-                phase="analyzing",
-                scan_id=scan_id,
+            sbom = run_syft.generate_sbom(
+                ctx.workspace_path
             )
 
-            rows, vulns_ok = vulns.build_rows(sbom)
+            progress("analyzing", "matching")
 
-        if upload_dir:
-            shutil.rmtree(
-                upload_dir,
-                ignore_errors=True,
+            try:
+                findings = run_grype.scan_sbom(sbom)
+            except run_grype.GrypeError:
+                if database_started:
+                    persist_scan_results(
+                        scan_uuid,
+                        sbom,
+                        commit_sha,
+                        partial=True,
+                    )
+
+                raise
+
+            rows = run_grype.rows_from_findings(
+                sbom,
+                findings,
             )
 
-        result = {
-            "scan_id": scan_id,
-            "component_count": len(rows),
-            "vulns_ok": vulns_ok,
-            "components": rows,
-        }
+            if database_started:
+                progress("saving results", "persisting")
 
-        _status(
-            self,
-            "done",
-            scan_id=scan_id,
-        )
+                persist_scan_results(
+                    scan_uuid,
+                    sbom,
+                    commit_sha,
+                )
 
-        return result
-
-    except Exception as exc:
-        if upload_dir:
-            shutil.rmtree(
-                upload_dir,
-                ignore_errors=True,
-            )
-
-        self.update_state(
-            state="FAILURE",
-            meta={
-                "status": "failed",
+            return {
                 "scan_id": scan_id,
-                "error": str(exc),
-            },
-        )
+                "component_count": len(rows),
+                "vulns_ok": True,
+                "components": rows,
+                "findings": findings,
+            }
+
+    except Exception:
+        logger.exception("Scan %s failed", scan_id)
+
+        if database_started:
+            try:
+                fail_scan(
+                    scan_uuid,
+                    "Scan failed. Please try again.",
+                )
+            except Exception:
+                logger.exception(
+                    "Could not persist scan failure."
+                )
 
         raise
+
+    finally:
+        if upload_path is not None:
+            shutil.rmtree(
+                upload_path,
+                ignore_errors=True,
+            )
