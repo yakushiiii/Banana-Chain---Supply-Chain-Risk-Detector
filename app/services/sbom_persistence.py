@@ -12,7 +12,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import create_engine, delete, insert, select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.schemas.component import Component as NormalizedComponent
 from models import Component as ComponentRow
@@ -64,6 +64,24 @@ def _batches(rows: Iterator[dict[str, Any]], size: int) -> Iterator[list[dict[st
     while batch := list(islice(rows, size)):
         yield batch
 
+def bulk_insert_components(
+    session: Session,
+    rows: Iterator[dict[str, Any]],
+    *,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+) -> int:
+    """Insert component rows using the caller's transaction."""
+
+    if batch_size < 1:
+        raise ValueError("batch_size must be positive")
+
+    count = 0
+
+    for batch in _batches(rows, batch_size):
+        session.execute(insert(ComponentRow), batch)
+        count += len(batch)
+
+    return count
 
 def save_sbom(
     scan_id: UUID,
@@ -106,7 +124,11 @@ def save_sbom(
 
         session.execute(delete(ComponentRow).where(ComponentRow.sbom_id == sbom.id))
         rows = (_component_row(component, sbom.id) for component in components)
-        for batch in _batches(rows, batch_size):
-            session.execute(insert(ComponentRow), batch)
+
+        bulk_insert_components(
+            session,
+            rows,
+            batch_size=batch_size,
+        )
 
         return sbom.id

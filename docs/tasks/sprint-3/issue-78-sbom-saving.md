@@ -19,7 +19,13 @@ The tests cover row counts, raw JSON, repeat-save idempotency, rollback on dupli
 
 ## Integration caveat
 
-The existing `main` pipeline does not yet contain an active call to the persistence service. Issue #78 implements and tests the database write path; the scan worker / pipeline must call `save_sbom(...)` after normalization for end-to-end persistence.
+The asynchronous repository scanning pipeline now uses the shared bulk_insert_components() helper through persist_scan_results().
+
+Components are deduplicated by non-null PURL before being inserted in configurable batches of 500 rows by default. The raw CycloneDX document, component records, and final scan status are committed within the same database transaction.
+
+A PostgreSQL integration test verifies that the active persistence pipeline saves 1,200 components using batched SQL statements while preserving the original SBOM and completed scan status.
+
+Full component normalization and vulnerability association persistence remain separate integration concerns.
 
 ## Benchmarking
 

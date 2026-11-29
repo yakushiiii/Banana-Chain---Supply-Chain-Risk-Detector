@@ -129,3 +129,82 @@ def test_invalid_document_does_not_modify_database(scan_context):
         save_sbom(scan_id, {"bomFormat": "CycloneDX"}, [component("x")], session_factory=factory)
     with factory() as session:
         assert session.scalar(select(Sbom).where(Sbom.scan_id == scan_id)) is None
+
+def test_scan_pipeline_uses_bulk_inserts(
+    scan_context, engine, monkeypatch
+):
+    from app.services import scan_persistence
+
+    factory, scan_id = scan_context
+
+    monkeypatch.setattr(
+        scan_persistence,
+        "get_engine",
+        lambda: engine,
+    )
+
+    count = 1200
+
+    sbom = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.7",
+        "components": [
+            {
+                "name": f"package-{i}",
+                "type": "library",
+                "version": "1.0",
+                "purl": f"pkg:pypi/package-{i}@1.0",
+            }
+            for i in range(count)
+        ],
+    }
+
+    inserts = []
+
+    def before_execute(
+        conn, cursor, statement,
+        parameters, context, executemany
+    ):
+        if statement.lstrip().upper().startswith(
+            "INSERT INTO COMPONENTS"
+        ):
+            inserts.append(statement)
+
+    event.listen(
+        engine,
+        "before_cursor_execute",
+        before_execute,
+    )
+
+    try:
+        saved_count = scan_persistence.persist_scan_results(
+            scan_id,
+            sbom,
+        )
+    finally:
+        event.remove(
+            engine,
+            "before_cursor_execute",
+            before_execute,
+        )
+
+    assert saved_count == count
+    assert 1 <= len(inserts) <= 10
+
+    with factory() as session:
+        scan = session.get(Scan, scan_id)
+        assert scan.status == "completed"
+
+        saved_sbom = session.scalar(
+            select(Sbom).where(Sbom.scan_id == scan_id)
+        )
+
+        assert saved_sbom.raw == sbom
+
+        components = session.scalars(
+            select(Component).where(
+                Component.sbom_id == saved_sbom.id
+            )
+        ).all()
+
+        assert len(components) == count
