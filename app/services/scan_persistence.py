@@ -7,7 +7,8 @@ from uuid import UUID
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from models import Component, Sbom, Scan
+from app.services.sbom_persistence import bulk_insert_components
+from models import Sbom, Scan
 from settings import settings
 
 
@@ -64,10 +65,14 @@ def persist_scan_results(
     *,
     partial: bool = False,
 ) -> int:
-    """Persist an SBOM and its components atomically."""
+    """Persist an SBOM and its components atomically using bulk inserts."""
 
     with Session(get_engine()) as session:
-        scan = session.get(Scan, scan_id)
+        scan = session.get(
+            Scan,
+            scan_id,
+            with_for_update=True,
+        )
 
         if scan is None:
             raise ValueError("Scan record not found.")
@@ -82,7 +87,7 @@ def persist_scan_results(
         session.flush()
 
         seen_purls = set()
-        component_count = 0
+        rows = []
 
         for item in sbom.get("components", []):
             purl = item.get("purl") or None
@@ -93,19 +98,23 @@ def persist_scan_results(
 
                 seen_purls.add(purl)
 
-            component = Component(
-                sbom_id=saved_sbom.id,
-                name=item["name"],
-                version=item.get("version"),
-                purl=purl,
-                type=item["type"],
-                licenses=item.get("licenses"),
-                properties=item.get("properties"),
-                assessment_status="not_assessed",
+            rows.append(
+                {
+                    "sbom_id": saved_sbom.id,
+                    "name": item["name"],
+                    "version": item.get("version"),
+                    "purl": purl,
+                    "type": item["type"],
+                    "licenses": item.get("licenses"),
+                    "properties": item.get("properties"),
+                    "assessment_status": "not_assessed",
+                }
             )
 
-            session.add(component)
-            component_count += 1
+        component_count = bulk_insert_components(
+            session,
+            iter(rows),
+        )
 
         scan.commit_sha = commit_sha
         scan.status = "partial" if partial else "completed"
@@ -119,7 +128,6 @@ def persist_scan_results(
         session.commit()
 
         return component_count
-
 
 def fail_scan(
     scan_id: UUID,
