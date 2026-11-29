@@ -20,17 +20,34 @@ def test_queue_dispatches_only_scan_id(monkeypatch):
         def __init__(self, name, broker):
             assert name == "banana-chain-api"
             assert broker == "redis://127.0.0.1:6379/0"
-            self.conf = SimpleNamespace(update=lambda **kwargs: None)
+            self.conf = SimpleNamespace(
+                update=lambda **kwargs: None
+            )
 
-        def send_task(self, name, args):
-            sent.append((name, args))
+        def send_task(self, name, args, task_id):
+            sent.append((name, args, task_id))
 
-    monkeypatch.setenv("SCAN_TASK_NAME", "banana.scan.run")
-    monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:6379/0")
-    monkeypatch.setitem(sys.modules, "celery", SimpleNamespace(Celery=FakeCelery))
+    monkeypatch.delenv(
+        "CELERY_BROKER_URL", raising=False
+    )
+    monkeypatch.setenv(
+        "SCAN_TASK_NAME", "banana.scan.run"
+    )
+    monkeypatch.setenv(
+        "REDIS_URL", "redis://127.0.0.1:6379/0"
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "celery",
+        SimpleNamespace(Celery=FakeCelery),
+    )
+
     scan_id = uuid4()
     enqueue_scan(scan_id)
-    assert sent == [("banana.scan.run", [str(scan_id)])]
+
+    assert sent == [
+        ("banana.scan.run", [str(scan_id)], str(scan_id))
+    ]
 
 
 def test_queue_wraps_broker_failure(monkeypatch):

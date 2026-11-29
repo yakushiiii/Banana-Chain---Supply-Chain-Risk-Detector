@@ -23,13 +23,23 @@ def enqueue_scan(scan_id: UUID) -> None:
 
         celery = Celery(
             "banana-chain-api",
-            broker=os.environ.get("REDIS_URL", "redis://127.0.0.1:6379/0"),
+            broker=os.environ.get(
+                "CELERY_BROKER_URL",
+                os.environ.get(
+                    "REDIS_URL",
+                    "redis://127.0.0.1:6379/0",
+                ),
+            ),
         )
         celery.conf.update(
             broker_connection_timeout=3,
             broker_transport_options={"socket_connect_timeout": 3, "socket_timeout": 3},
             task_publish_retry=False,
         )
-        celery.send_task(task_name, args=[str(scan_id)])
+        celery.send_task(
+            task_name,
+            args=[str(scan_id)],
+            task_id=str(scan_id),
+        )
     except Exception as exc:
         raise ScanQueueError("Could not publish the scan job") from exc

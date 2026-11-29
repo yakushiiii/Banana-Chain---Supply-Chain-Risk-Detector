@@ -1,14 +1,32 @@
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: docker/app/Dockerfile
+  working_dir: /app
+  environment:
+    POSTGRES_USER: ${POSTGRES_USER}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    POSTGRES_DB: ${POSTGRES_DB}
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    SCAN_TASK_NAME: scan_repository
+    CELERY_BROKER_URL: redis://redis:6379/0
+    CELERY_RESULT_BACKEND: redis://redis:6379/1
+    REDIS_URL: redis://redis:6379/0
+  volumes:
+    - .:/app
+    - scan-uploads:/tmp/banana-chain-scans
+
 services:
   postgres:
     image: postgres:16
-    container_name: sbom-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -17,33 +35,64 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
- 
+
   redis:
     image: redis:7
-    container_name: sbom-redis
     restart: unless-stopped
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 5
 
+  migrate:
+    <<: *backend
+    command: python -m alembic upgrade head
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    command: >
+      uvicorn app.main:app
+      --host 0.0.0.0
+      --port 5000
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-5000}:5000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  celery_worker:
+    <<: *backend
+    command: >
+      celery -A app.workers.celery_app.celery_app
+      worker --loglevel=info --concurrency=2
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
   frontend:
     image: node:24
-    container_name: sbom-frontend
     working_dir: /app
-    command: sh -c "npm install && npm run dev"
+    command: sh -c "npm ci && npm run dev"
     environment:
-      # Target for the Vite /health proxy; add depends_on: [api] once the api service exists
       API_URL: http://api:5000
     ports:
-      - "127.0.0.1:5173:5173"
+      - "127.0.0.1:${FRONTEND_HOST_PORT:-5173}:5173"
     volumes:
       - ./frontend:/app
-      # Keep the container's Linux node_modules separate from the host's
       - /app/node_modules
+    depends_on:
+      - api
 
 volumes:
   postgres-data:
+  scan-uploads:
