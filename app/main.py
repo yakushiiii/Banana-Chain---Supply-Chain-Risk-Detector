@@ -4,7 +4,9 @@ import uuid
 from pathlib import Path
 from typing import Annotated
 
+from celery.result import AsyncResult
 from fastapi import (
+    Depends,
     FastAPI,
     File,
     Form,
@@ -14,14 +16,25 @@ from fastapi import (
 )
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
+from sqlalchemy.orm import Session
 
 from app import run_grype, run_syft
+from app.api.scans import create_scan, get_session
+from app.api.scans import router as scans_router
+from app.pipeline.ingest.url import (
+    InvalidRepoUrl,
+    validate_and_normalize_github_url,
+)
 from app.schemas import ScanContext
+from app.schemas.repo_scan import RepoScanCreate
 from app.services.build_detect import detect_build
 from app.services.clone import CloneError, clone_repo
+from app.workers.celery_app import celery_app, scan_repository
 
 app = FastAPI(title="Banana Chain: Supply Chain Risk Detector")
+app.include_router(scans_router)
 templates = Jinja2Templates(directory="templates")
+SCAN_UPLOAD_ROOT = Path(tempfile.gettempdir()) / "banana-chain-scans"
 
 
 class ScanError(Exception):
@@ -52,6 +65,12 @@ def scan_project(
 
     if url and files:
         raise ScanError("Choose either a URL or upload files.", 400)
+
+    if url:
+        try:
+            url, _owner, _repo = validate_and_normalize_github_url(url)
+        except InvalidRepoUrl as e:
+            raise ScanError(str(e), 422) from e
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
@@ -154,24 +173,139 @@ def results(
     )
 
 
+def _save_uploads(
+    files: list[UploadFile],
+    scan_id: uuid.UUID,
+) -> Path:
+    scan_dir = SCAN_UPLOAD_ROOT / str(scan_id)
+    scan_dir.mkdir(parents=True, exist_ok=False)
+
+    try:
+        for file in files:
+            destination = scan_dir / Path(
+                file.filename or "upload"
+            ).name
+
+            with destination.open("wb") as out:
+                shutil.copyfileobj(file.file, out)
+
+    except Exception:
+        shutil.rmtree(scan_dir, ignore_errors=True)
+        raise
+
+    return scan_dir
+
+
 @app.post("/api/scan")
 def api_scan(
+    session: Annotated[Session, Depends(get_session)],
     url: Annotated[str | None, Form()] = None,
     files: Annotated[list[UploadFile] | None, File()] = None,
 ):
+    files = [f for f in (files or []) if f.filename]
+    url = url.strip() if url else None
+
+    if not url and not files:
+        raise HTTPException(
+            400, "Enter a URL or upload files."
+        )
+
+    if url and files:
+        raise HTTPException(
+            400, "Choose either a URL or upload files."
+        )
+
+    # Repository scans use the existing database-backed API.
+    if url:
+        try:
+            request = RepoScanCreate(repo_url=url)
+        except ValidationError as exc:
+            raise HTTPException(
+                422, exc.errors()[0]["msg"]
+            ) from exc
+
+        accepted = create_scan(request, session)
+
+        return {
+            "scan_id": str(accepted.scan_id),
+            "task_id": str(accepted.scan_id),
+            "status": "queued",
+        }
+
+    # Uploaded files retain Samuel's asynchronous workflow.
+    scan_id = uuid.uuid4()
+    upload_dir = _save_uploads(files, scan_id)
+
     try:
-        sbom, findings = scan_project(url, files)
+        task = scan_repository.apply_async(
+            args=[
+                str(scan_id),
+                None,
+                str(upload_dir),
+            ],
+            task_id=str(scan_id),
+        )
 
-    except ScanError as e:
-        raise HTTPException(e.status_code, e.message) from e
+    except Exception as exc:
+        shutil.rmtree(upload_dir, ignore_errors=True)
 
-    rows = run_grype.rows_from_findings(sbom, findings)
+        raise HTTPException(
+            503,
+            "The scan queue is unavailable. Please try again.",
+        ) from exc
 
     return {
-        "component_count": len(rows),
-        "vulns_ok": True,
-        "components": rows,
-        "findings": findings,
+        "scan_id": str(scan_id),
+        "task_id": task.id,
+        "status": "queued",
+    }
+
+
+@app.get("/api/scan/{task_id}")
+def scan_status(task_id: str):
+    result = AsyncResult(task_id, app=celery_app)
+
+    try:
+        state = result.state
+        info = result.info
+        meta = info if isinstance(info, dict) else {}
+
+        if state == "PENDING":
+            return {
+                "task_id": task_id,
+                "status": "queued",
+            }
+
+        if state in {"STARTED", "PROGRESS", "RETRY"}:
+            return {
+                "task_id": task_id,
+                "status": "running",
+                "phase": meta.get("phase"),
+            }
+
+        if state == "SUCCESS":
+            return {
+                "task_id": task_id,
+                "status": "done",
+                "result": result.result,
+            }
+
+        if state in {"FAILURE", "REVOKED"}:
+            return {
+                "task_id": task_id,
+                "status": "failed",
+                "error": "Scan failed. Please try again.",
+            }
+
+    except Exception as exc:
+        raise HTTPException(
+            503,
+            "The scan status service is unavailable.",
+        ) from exc
+
+    return {
+        "task_id": task_id,
+        "status": "running",
     }
 
 

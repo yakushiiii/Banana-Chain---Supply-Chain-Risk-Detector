@@ -31,10 +31,13 @@ def test_us_85_t_1_criterion_3_scan_rejects_both_url_and_files():
 
 
 def test_us_85_t_1_criterion_4_scan_rejects_invalid_url():
-    """Criterion 4: POST /api/scan rejects non-GitHub or malformed repository URLs with HTTP 400."""
-    response = client.post("/api/scan", data={"url": "https://gitlab.com/invalid/repo"})
-    assert response.status_code == 400
-    assert "Enter a valid GitHub URL" in response.json()["detail"]
+    """Criterion 4: POST /api/scan rejects non-GitHub URLs with HTTP 422."""
+    response = client.post(
+        "/api/scan",
+        data={"url": "https://gitlab.com/invalid/repo"},
+    )
+    assert response.status_code == 422
+    assert "only public repositories on github.com are supported" in response.json()["detail"]
 
 
 def test_us_85_t_1_criterion_5_security_summary_counts():
