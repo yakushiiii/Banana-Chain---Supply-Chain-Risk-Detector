@@ -9,7 +9,14 @@ import {
 import ResultsTable from "./ResultsTable";
 import SecuritySummary from "./SecuritySummary";
 import ScanFindings from "./ScanFindings";
-import { initialComponentView, isPartial, phaseLabel, selectSummarySeverity, terminalStatus, type ViewStatus } from "./scanPresentation";
+import {
+  initialComponentView,
+  isPartial,
+  phaseLabel,
+  selectSummarySeverity,
+  terminalStatus,
+  type ViewStatus,
+} from "./scanPresentation";
 
 type Status = "loading" | "ok" | "error";
 type Tab = "github" | "upload";
@@ -19,13 +26,28 @@ const MAX_POLL_MS = 10 * 60 * 1000;
 
 function ScanComponents({ result }: { result: ScanResult }) {
   const vulnsOk = !isPartial(result);
-  const [view, setView] = useState(() => initialComponentView(result.components, vulnsOk));
-  return <>
-    <SecuritySummary components={result.components} vulnsOk={vulnsOk} summary={result.summary}
-      selectedSeverity={view.tab === 'assessed' ? view.filter : 'all'}
-      onSelectSeverity={band => setView(old => selectSummarySeverity(old, band))} />
-    <ResultsTable components={result.components} vulnsOk={vulnsOk} view={view} setView={setView} />
-  </>;
+  const [view, setView] = useState(() =>
+    initialComponentView(result.components, vulnsOk),
+  );
+  return (
+    <>
+      <SecuritySummary
+        components={result.components}
+        vulnsOk={vulnsOk}
+        summary={result.summary}
+        selectedSeverity={view.tab === "assessed" ? view.filter : "all"}
+        onSelectSeverity={(band) =>
+          setView((old) => selectSummarySeverity(old, band))
+        }
+      />
+      <ResultsTable
+        components={result.components}
+        vulnsOk={vulnsOk}
+        view={view}
+        setView={setView}
+      />
+    </>
+  );
 }
 
 function StatusBadge({ label, status }: { label: string; status: Status }) {
@@ -125,7 +147,9 @@ export default function App() {
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
     setScanStatus("unavailable");
-    setScanError("Could not confirm the scan result. The job may still be running. Check its status again before submitting another scan.");
+    setScanError(
+      "Could not confirm the scan result. The job may still be running. Check its status again before submitting another scan.",
+    );
   };
 
   const resumeScan = async () => {
@@ -348,21 +372,26 @@ export default function App() {
           </form>
 
           {scanError && (
-            <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            <div
+              role="alert"
+              className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+            >
               {scanError}
             </div>
           )}
 
           {scanStatus && (
-            <div role="status" aria-live="polite"
+            <div
+              role="status"
+              aria-live="polite"
               className={`mt-4 rounded-lg border p-4 ${
                 scanStatus === "failed"
                   ? "border-red-200 bg-red-50"
                   : scanStatus === "partial" || scanStatus === "unavailable"
                     ? "border-yellow-200 bg-yellow-50"
-                  : scanStatus === "done"
-                    ? "border-green-200 bg-green-50"
-                    : "border-indigo-100 bg-indigo-50"
+                    : scanStatus === "done"
+                      ? "border-green-200 bg-green-50"
+                      : "border-indigo-100 bg-indigo-50"
               }`}
             >
               <div className="flex items-center justify-between">
@@ -372,10 +401,11 @@ export default function App() {
                   </p>
                   <p className="mt-0.5 text-xs text-gray-600">
                     {scanStatus === "queued" && "Waiting for a worker…"}
-                    {scanStatus === "running" &&
-                      `${phaseLabel(scanPhase)}…`}
-                    {scanStatus === "partial" && "SBOM available; vulnerability assessment incomplete."}
-                    {scanStatus === "unavailable" && "Scan status could not be confirmed."}
+                    {scanStatus === "running" && `${phaseLabel(scanPhase)}…`}
+                    {scanStatus === "partial" &&
+                      "SBOM available; vulnerability assessment incomplete."}
+                    {scanStatus === "unavailable" &&
+                      "Scan status could not be confirmed."}
                     {scanStatus === "done" && "Scan completed successfully."}
                     {scanStatus === "failed" && "Scan failed."}
                   </p>
@@ -389,22 +419,38 @@ export default function App() {
                         : "text-indigo-700 ring-indigo-600/20"
                   }`}
                 >
-                  {scanStatus === "unavailable" ? "Status unavailable" : scanStatus.charAt(0).toUpperCase() + scanStatus.slice(1)}
+                  {scanStatus === "unavailable"
+                    ? "Status unavailable"
+                    : scanStatus.charAt(0).toUpperCase() + scanStatus.slice(1)}
                 </span>
               </div>
-              {scanning && <progress aria-label="Scan in progress" className="mt-3 h-2 w-full" />}
+              {scanning && (
+                <progress
+                  aria-label="Scan in progress"
+                  className="mt-3 h-2 w-full"
+                />
+              )}
               {scanStatus === "unavailable" && taskId && (
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="button" onClick={resumeScan} disabled={scanning}
-                    className="rounded border border-gray-400 bg-white px-3 py-2 text-sm font-medium">
+                  <button
+                    type="button"
+                    onClick={resumeScan}
+                    disabled={scanning}
+                    className="rounded border border-gray-400 bg-white px-3 py-2 text-sm font-medium"
+                  >
                     Check scan status again
                   </button>
-                  <button type="button" onClick={() => {
-                    setTaskId(null);
-                    setScanStatus(null);
-                    setScanPhase(null);
-                    setScanError(null);
-                  }} disabled={scanning} className="rounded border border-gray-400 bg-white px-3 py-2 text-sm">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTaskId(null);
+                      setScanStatus(null);
+                      setScanPhase(null);
+                      setScanError(null);
+                    }}
+                    disabled={scanning}
+                    className="rounded border border-gray-400 bg-white px-3 py-2 text-sm"
+                  >
                     Stop tracking (does not cancel job)
                   </button>
                 </div>
@@ -451,19 +497,31 @@ export default function App() {
             </div>
 
             {isPartial(result) && (
-              <p role="alert" className="rounded-md border border-yellow-200 bg-yellow-50 p-2.5 text-sm text-yellow-800">
-                {result.error_message ?? "Vulnerability assessment was incomplete. The SBOM is still available."}
+              <p
+                role="alert"
+                className="rounded-md border border-yellow-200 bg-yellow-50 p-2.5 text-sm text-yellow-800"
+              >
+                {result.error_message ??
+                  "Vulnerability assessment was incomplete. The SBOM is still available."}
               </p>
             )}
             {result.components.length === 0 && (
               <p className="rounded-md border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700">
-                No dependencies were detected. This does not establish that the repository has no security risks.
-                You can still download its SBOM.
+                No dependencies were detected. This does not establish that the
+                repository has no security risks. You can still download its
+                SBOM.
               </p>
             )}
 
-            <ScanComponents key={result.scan_id ?? taskId ?? 'result'} result={result} />
-            <ScanFindings result={result} />
+            <ScanComponents
+              key={`components-${result.scan_id ?? taskId ?? "result"}`}
+              result={result}
+            />
+
+            <ScanFindings
+              key={`findings-${result.scan_id ?? taskId ?? "result"}`}
+              result={result}
+            />
           </div>
         )}
 
