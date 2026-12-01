@@ -107,12 +107,17 @@ def test_worker_completes_and_persists_scan(
         assert scan.sbom.raw == SAMPLE_SBOM
         assert len(scan.sbom.components) == 1
         assert scan.sbom.components[0].name == "requests"
+        assert scan.sbom.components[0].risk_score == 0.0
+        assert scan.summary == result["summary"]
 
 
 def test_worker_preserves_partial_sbom(
     engine, queued_scan, mock_scanners, monkeypatch
 ):
+    attempts = []
+
     def fail_grype(sbom):
+        attempts.append(sbom)
         raise worker.run_grype.GrypeError(
             "Scanner unavailable"
         )
@@ -121,7 +126,13 @@ def test_worker_preserves_partial_sbom(
         worker.run_grype, "scan_sbom", fail_grype
     )
 
+    def missing_manifest(ctx):
+        ctx.workspace_path.mkdir(parents=True)
+        (ctx.workspace_path / "poetry.lock").touch()
+
+    monkeypatch.setattr(worker, "clone_repo", missing_manifest)
     result = worker.scan_repository.run(str(queued_scan))
+    assert len(attempts) == 2
     assert result["status"] == "partial"
     assert result["vulns_ok"] is False
     assert result["components"][0]["severity"] == "Not checked"
@@ -136,6 +147,11 @@ def test_worker_preserves_partial_sbom(
         assert scan.error_message is not None
         assert scan.sbom is not None
         assert len(scan.sbom.components) == 1
+        assert scan.sbom.components[0].risk_score is None
+        assert scan.sbom.components[0].assessment_status == "not_assessed"
+        assert scan.summary["not_assessed_count"] == 1
+        assert scan.summary["findings_count"] == 1
+        assert scan.findings[0].kind == "missing_manifest"
 
 
 def test_worker_records_clone_failure(
@@ -206,3 +222,77 @@ def test_worker_exception_cleans_workspace(mock_scanners, monkeypatch, tmp_path)
         worker.scan_repository.run(str(uuid4()), "https://github.com/test/repo")
     assert "private-test-token" not in str(failure.value)
     assert list(workspace_root().iterdir()) == []
+
+
+
+def test_worker_persists_vulnerabilities_and_ordered_stages(engine, queued_scan, mock_scanners, monkeypatch):
+    advisory = "GHSA-test-" + uuid4().hex
+    states = []
+    original = worker.update_scan_status
+
+    def track(scan_id, status):
+        states.append(status)
+        original(scan_id, status)
+
+    def clone(ctx):
+        ctx.workspace_path.mkdir(parents=True)
+        (ctx.workspace_path / "poetry.lock").touch()
+
+    def match(sbom):
+        # The SBOM must already be visible before matching.
+        with Session(engine) as session:
+            scan = session.get(Scan, queued_scan)
+            assert scan.status == "matching"
+            assert scan.sbom.raw == sbom
+        return [{
+            "purl": "pkg:pypi/requests@2.31.0", "name": "requests", "version": "2.31.0",
+            "vuln_id": advisory, "aliases": ["CVE-test"], "severity": "Critical",
+            "cvss": 9.8, "fixed_in": ["2.32.0"],
+        }]
+
+    monkeypatch.setattr(worker, "clone_repo", clone)
+    monkeypatch.setattr(worker, "update_scan_status", track)
+    monkeypatch.setattr(worker.run_grype, "scan_sbom", match)
+    result = worker.scan_repository.run(str(queued_scan))
+    assert states == ["cloning", "scanning", "scanning", "persisting", "checking_files", "matching", "scoring"]
+    assert result["status"] == "completed"
+    assert result["summary"]["max_score"] == 9.8
+    assert result["summary"]["findings_count"] == 1
+    assert result["components"][0]["risk_score"] == 9.8
+    with Session(engine) as session:
+        scan = session.get(Scan, queued_scan)
+        assert scan.status == "completed"
+        assert scan.summary == result["summary"]
+        component = scan.sbom.components[0]
+        assert component.risk_score == 9.8
+        assert component.risk_band == "critical"
+        assert component.assessment_status == "assessed"
+        assert len(component.vulnerability_matches) == 1
+        match_row = component.vulnerability_matches[0]
+        assert match_row.osv_id == advisory
+        assert match_row.fixed_version == "2.32.0"
+        assert match_row.vulnerability.cvss_score == 9.8
+        assert scan.findings[0].kind == "missing_manifest"
+
+
+@pytest.mark.parametrize("phase", ["check_files", "scan_sbom", "assess_components", "persist_assessment"])
+def test_worker_stage_failure_is_sanitized_and_cleans_workspace(
+    phase, engine, queued_scan, mock_scanners, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("SCAN_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("token=private-test-token")
+
+    module = worker.run_grype if phase == "scan_sbom" else worker
+    monkeypatch.setattr(module, phase, fail)
+    with pytest.raises(SafeScanFailure, match="Scan failed") as failure:
+        worker.scan_repository.run(str(queued_scan))
+    assert "private-test-token" not in str(failure.value)
+    assert list(workspace_root().iterdir()) == []
+    with Session(engine) as session:
+        scan = session.get(Scan, queued_scan)
+        assert scan.status == "failed"
+        assert scan.sbom is not None
+        assert scan.summary is None
+        assert "private-test-token" not in scan.error_message

@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, HttpUrl
 
+from .vulnerability import ScanSummary
+
 
 class ScanStatus(str, Enum):
     """Possible states in the SBOM scanning pipeline."""
@@ -45,3 +47,4 @@ class ScanRead(BaseModel):
     completed_at: datetime | None = None
 
     error_message: str | None = None
+    summary: ScanSummary | None = None

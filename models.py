@@ -82,6 +82,7 @@ class Scan(Base):
     )
     status: Mapped[str] = mapped_column(String(20), default="queued", server_default="queued")
     error_message: Mapped[str | None] = mapped_column(Text)
+    summary: Mapped[dict | None] = mapped_column(JSONB)
     commit_sha: Mapped[str | None] = mapped_column(String(40))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
