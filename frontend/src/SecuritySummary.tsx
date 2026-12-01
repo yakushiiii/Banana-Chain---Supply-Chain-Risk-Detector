@@ -1,122 +1,93 @@
-import type { ComponentRow } from './api/scan'
+import type { ComponentRow, ScanSummary } from './api/scan'
+import { scoreBand, scoreLabel, summarizeComponents } from './scanPresentation'
 
 type SecuritySummaryProps = {
   components: ComponentRow[]
   vulnsOk: boolean
+  summary?: ScanSummary
+  selectedSeverity: string
+  onSelectSeverity: (band: string) => void
 }
 
-export default function SecuritySummary({ components, vulnsOk }: SecuritySummaryProps) {
-  const criticalCount = components.filter((c) => c.severity === 'Critical').length
-  const highCount = components.filter((c) => c.severity === 'High').length
-  const mediumCount = components.filter((c) => c.severity === 'Medium').length
-  const lowCount = components.filter((c) => c.severity === 'Low').length
-  const safeCount = components.filter((c) => c.severity === 'None').length
-
-  const totalVulnerableComponents = criticalCount + highCount + mediumCount + lowCount
-
-  const posture = (() => {
-    if (!vulnsOk) return { label: 'Vulnerability Check Offline', badge: 'bg-gray-100 text-gray-700 ring-gray-400/30' }
-    if (components.length === 0) return { label: 'No Dependencies Found', badge: 'bg-gray-100 text-gray-700 ring-gray-400/30' }
-    if (criticalCount > 0) return { label: 'Critical Risk', badge: 'bg-red-50 text-red-700 ring-red-600/30' }
-    if (highCount > 0) return { label: 'High Risk', badge: 'bg-orange-50 text-orange-700 ring-orange-600/30' }
-    if (mediumCount > 0) return { label: 'Moderate Risk', badge: 'bg-yellow-50 text-yellow-700 ring-yellow-600/30' }
-    if (lowCount > 0) return { label: 'Low Risk', badge: 'bg-blue-50 text-blue-700 ring-blue-600/30' }
-    return { label: 'Secure (No Known Risks)', badge: 'bg-green-50 text-green-700 ring-green-600/30' }
-  })()
-
+export default function SecuritySummary({ components, vulnsOk, summary, selectedSeverity, onSelectSeverity }: SecuritySummaryProps) {
+  const { counts, vulnerable, clear, unassessed, unknown } = summarizeComponents(components, vulnsOk)
+  const bands = [
+    ['Critical', 'bg-red-500', 'text-red-700'],
+    ['High', 'bg-orange-500', 'text-orange-700'],
+    ['Medium', 'bg-yellow-400', 'text-yellow-700'],
+    ['Low', 'bg-blue-400', 'text-blue-700'],
+    ['Negligible', 'bg-blue-300', 'text-blue-700'],
+    ['Unknown', 'bg-gray-400', 'text-gray-700'],
+    ['None', 'bg-green-500', 'text-green-700'],
+    ['Not checked', 'bg-gray-200', 'text-gray-700'],
+  ]
+  const worst = bands.slice(0, 5).find(([band]) => (counts[band] ?? 0) > 0)?.[0]
+  const posture = !vulnsOk ? 'Assessment incomplete' : components.length === 0 ? 'No dependencies detected'
+    : worst ? `${worst} risk detected` : vulnerable > 0 || unknown > 0 ? 'Vulnerabilities or unknown severity detected'
+    : unassessed > 0 ? 'Some components not assessed' : 'No known vulnerabilities detected'
+  const knownScores = components.flatMap((c) => c.risk_score == null || c.assessment_status === 'not_assessed' ? [] : [c.risk_score])
+  const maxScore = vulnsOk ? summary?.max_score ?? (knownScores.length ? knownScores.reduce((a, b) => Math.max(a, b)) : null) : null
+  const highestBand = scoreBand(maxScore)
+  const highestColor = bands.find(([band]) => band === highestBand)?.[2] ?? 'text-gray-900'
+  const assessed = components.length - unassessed
+  const coverage = components.length ? assessed / components.length * 100 : 0
+  const fileCount = components.filter(c => c.type === 'file').length
   return (
     <div className="space-y-4">
-      {/* Top Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
-        <div>
-          <span className="text-sm font-medium text-gray-600">Security Posture</span>
-          <p className="text-xs text-gray-500">
-            {totalVulnerableComponents > 0
-              ? `${totalVulnerableComponents} of ${components.length} components flagged with known vulnerabilities`
-              : `All ${components.length} components have no known vulnerabilities`}
-          </p>
+      <div className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
+        <p className="text-sm font-medium text-gray-600">Security Posture</p>
+        <p className="font-semibold text-gray-900">{posture}</p>
+        <p className="mt-1 text-xs text-gray-600">
+          {vulnerable} flagged · {clear} with no known vulnerabilities · {unassessed} not assessed
+          {unknown > 0 && ` · ${unknown} with unknown severity`}
+        </p>
+        <p className="mt-1 text-xs text-gray-500">A scan is not a guarantee that a project is secure.</p>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-lg border border-gray-200 bg-white p-3">
+          <p className="text-xs text-gray-500">Total components</p><p className="text-2xl font-bold">{components.length}</p>
+          {fileCount > 0 && <p className="text-xs text-gray-500">Includes {fileCount} detected {fileCount === 1 ? 'file' : 'files'}</p>}
         </div>
-        <div>
-          <span className={`inline-flex items-center rounded-full px-3 py-1 text-sm font-semibold ring-1 ring-inset ${posture.badge}`}>
-            {posture.label}
-          </span>
+        <div className="rounded-lg border border-gray-200 bg-white p-3">
+          <p className="text-xs text-gray-500">Highest assessed risk</p>
+          <p className={`text-2xl font-bold ${highestColor}`}>{scoreLabel(maxScore)}</p>
+          {highestBand && <p className={`text-xs font-medium ${highestColor}`}>{highestBand === 'None' ? 'No scored risk detected' : highestBand}</p>}
+          {maxScore != null && components.some(c => c.risk_score === maxScore && c.risk_score_estimated) && <p className="text-xs text-gray-500">Estimated</p>}
         </div>
       </div>
-
-      {/* Metrics Cards Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        <div className="rounded-lg border border-gray-200 bg-white p-3 text-center shadow-xs">
-          <p className="text-xs font-medium text-gray-500">Total Packages</p>
-          <p className="mt-1 text-2xl font-bold text-gray-900">{components.length}</p>
+      <section aria-label="Severity breakdown">
+        <h3 className="mb-2 text-sm font-semibold text-gray-900">Component severity breakdown</h3>
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+          {bands.slice(0, 6).map(([band, , color]) => {
+            const selected = selectedSeverity === band
+            return <button key={band} type="button" aria-pressed={selected} aria-controls="scan-components"
+              aria-label={`Filter components by ${band} severity (${counts[band] ?? 0})`}
+              disabled={assessed === 0} onClick={() => onSelectSeverity(band)}
+              className={`rounded-md border p-2 text-center transition-colors focus-visible:outline-2 focus-visible:outline-indigo-600 disabled:cursor-default ${selected ? 'border-indigo-600 bg-indigo-50 ring-1 ring-indigo-600' : 'border-gray-200 bg-white enabled:cursor-pointer enabled:hover:border-indigo-400 enabled:hover:bg-gray-50'}`}>
+              <span className={`block text-xs font-medium ${color}`}>{band}</span>
+              <span className={`block text-lg font-bold ${color}`}>{counts[band] ?? 0}</span>
+            </button>
+          })}
         </div>
-
-        <div className="rounded-lg border border-red-200 bg-red-50/50 p-3 text-center shadow-xs">
-          <p className="text-xs font-medium text-red-700">Critical</p>
-          <p className="mt-1 text-2xl font-bold text-red-700">{criticalCount}</p>
+        {assessed > 0 && <p className="mt-1.5 text-xs text-gray-500">Select a severity to filter the components below; select it again to clear.</p>}
+      </section>
+      <section aria-label="Assessment coverage" className="rounded-lg border border-gray-200 p-3 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-gray-900">Assessment coverage</h3>
+          <p className="text-xs text-gray-600">{assessed} of {components.length} assessed{components.length > 0 && ` (${coverage.toFixed(1)}%)`}</p>
         </div>
-
-        <div className="rounded-lg border border-orange-200 bg-orange-50/50 p-3 text-center shadow-xs">
-          <p className="text-xs font-medium text-orange-700">High</p>
-          <p className="mt-1 text-2xl font-bold text-orange-700">{highCount}</p>
+        {components.length > 0 && <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-gray-200" aria-hidden="true">
+          <div className="bg-indigo-500" title={`${assessed} assessed`} style={{ width: `${coverage}%` }} />
+          <div className="bg-gray-300" title={`${unassessed} not assessed`} style={{ width: `${100 - coverage}%` }} />
+        </div>}
+        <div className="grid grid-cols-3 divide-x divide-gray-200 py-2 text-center">
+          <div className="px-1 sm:px-3"><p className="text-xl font-semibold text-red-700">{vulnerable}</p><p className="text-xs text-gray-600">Flagged</p></div>
+          <div className="px-1 sm:px-3"><p className="text-xl font-semibold text-green-700">{clear}</p><p className="text-xs text-gray-600">No known vulnerabilities</p></div>
+          <div className="px-1 sm:px-3"><p className="text-xl font-semibold text-gray-700">{unassessed}</p><p className="text-xs text-gray-600">Not assessed</p></div>
         </div>
-
-        <div className="rounded-lg border border-yellow-200 bg-yellow-50/50 p-3 text-center shadow-xs">
-          <p className="text-xs font-medium text-yellow-700">Medium</p>
-          <p className="mt-1 text-2xl font-bold text-yellow-700">{mediumCount}</p>
-        </div>
-
-        <div className="rounded-lg border border-green-200 bg-green-50/50 p-3 text-center shadow-xs col-span-2 sm:col-span-1">
-          <p className="text-xs font-medium text-green-700">Clean / Safe</p>
-          <p className="mt-1 text-2xl font-bold text-green-700">{safeCount}</p>
-        </div>
-      </div>
-
-      {/* Visual Health Ratio Bar */}
-      {components.length > 0 && (
-        <div className="space-y-1.5 pt-1">
-          <div className="flex justify-between text-xs text-gray-500">
-            <span>Dependency Health Breakdown</span>
-            <span>{Math.round((safeCount / components.length) * 100)}% Secure</span>
-          </div>
-          <div className="flex h-2 w-full overflow-hidden rounded-full bg-gray-200">
-            {criticalCount > 0 && (
-              <div
-                style={{ width: `${(criticalCount / components.length) * 100}%` }}
-                className="bg-red-500"
-                title={`${criticalCount} Critical`}
-              />
-            )}
-            {highCount > 0 && (
-              <div
-                style={{ width: `${(highCount / components.length) * 100}%` }}
-                className="bg-orange-500"
-                title={`${highCount} High`}
-              />
-            )}
-            {mediumCount > 0 && (
-              <div
-                style={{ width: `${(mediumCount / components.length) * 100}%` }}
-                className="bg-yellow-400"
-                title={`${mediumCount} Medium`}
-              />
-            )}
-            {lowCount > 0 && (
-              <div
-                style={{ width: `${(lowCount / components.length) * 100}%` }}
-                className="bg-blue-400"
-                title={`${lowCount} Low`}
-              />
-            )}
-            {safeCount > 0 && (
-              <div
-                style={{ width: `${(safeCount / components.length) * 100}%` }}
-                className="bg-green-500"
-                title={`${safeCount} Clean`}
-              />
-            )}
-          </div>
-        </div>
-      )}
+        <p className="text-xs text-gray-500">Unknown severity is shown in the severity breakdown, not counted as a clean result.</p>
+      </section>
+      {summary && <p className="text-xs text-gray-600">Matched vulnerability associations: {Object.values(summary.vulnerabilities_by_band).reduce((a, b) => a + b, 0)} · Scan findings: {summary.findings_count}</p>}
     </div>
   )
 }

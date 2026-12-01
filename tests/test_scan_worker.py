@@ -247,7 +247,8 @@ def test_worker_persists_vulnerabilities_and_ordered_stages(engine, queued_scan,
         return [{
             "purl": "pkg:pypi/requests@2.31.0", "name": "requests", "version": "2.31.0",
             "vuln_id": advisory, "aliases": ["CVE-test"], "severity": "Critical",
-            "cvss": 9.8, "fixed_in": ["2.32.0"],
+            "cvss": 9.8, "fixed_in": ["2.32.0"], "fix_state": "fixed",
+            "description": "Example advisory", "references": ["https://example.org/advisory"],
         }]
 
     monkeypatch.setattr(worker, "clone_repo", clone)
@@ -259,6 +260,7 @@ def test_worker_persists_vulnerabilities_and_ordered_stages(engine, queued_scan,
     assert result["summary"]["max_score"] == 9.8
     assert result["summary"]["findings_count"] == 1
     assert result["components"][0]["risk_score"] == 9.8
+    assert result["components"][0]["vulnerabilities"][0]["recommended_upgrade"] == "2.32.0"
     with Session(engine) as session:
         scan = session.get(Scan, queued_scan)
         assert scan.status == "completed"
@@ -272,6 +274,8 @@ def test_worker_persists_vulnerabilities_and_ordered_stages(engine, queued_scan,
         assert match_row.osv_id == advisory
         assert match_row.fixed_version == "2.32.0"
         assert match_row.vulnerability.cvss_score == 9.8
+        assert match_row.vulnerability.details == "Example advisory"
+        assert match_row.vulnerability.references == [{"url": "https://example.org/advisory", "type": "ADVISORY"}]
         assert scan.findings[0].kind == "missing_manifest"
 
 

@@ -8,11 +8,47 @@ import {
 } from "./api/scan";
 import ResultsTable from "./ResultsTable";
 import SecuritySummary from "./SecuritySummary";
+import ScanFindings from "./ScanFindings";
+import {
+  initialComponentView,
+  isPartial,
+  phaseLabel,
+  selectSummarySeverity,
+  terminalStatus,
+  type ViewStatus,
+} from "./scanPresentation";
 
 type Status = "loading" | "ok" | "error";
 type Tab = "github" | "upload";
 
 const POLL_MS = 5000;
+const MAX_POLL_MS = 10 * 60 * 1000;
+
+function ScanComponents({ result }: { result: ScanResult }) {
+  const vulnsOk = !isPartial(result);
+  const [view, setView] = useState(() =>
+    initialComponentView(result.components, vulnsOk),
+  );
+  return (
+    <>
+      <SecuritySummary
+        components={result.components}
+        vulnsOk={vulnsOk}
+        summary={result.summary}
+        selectedSeverity={view.tab === "assessed" ? view.filter : "all"}
+        onSelectSeverity={(band) =>
+          setView((old) => selectSummarySeverity(old, band))
+        }
+      />
+      <ResultsTable
+        components={result.components}
+        vulnsOk={vulnsOk}
+        view={view}
+        setView={setView}
+      />
+    </>
+  );
+}
 
 function StatusBadge({ label, status }: { label: string; status: Status }) {
   const styles = {
@@ -48,9 +84,8 @@ export default function App() {
   const [scannedTarget, setScannedTarget] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [scanStatus, setScanStatus] = useState<
-    "queued" | "running" | "done" | "failed" | null
-  >(null);
+  const [scanStatus, setScanStatus] = useState<ViewStatus | null>(null);
+  const [taskId, setTaskId] = useState<string | null>(null);
   const [scanPhase, setScanPhase] = useState<string | null>(null);
 
   useEffect(() => {
@@ -82,8 +117,59 @@ export default function App() {
       ? "ok"
       : "error";
 
+  const pollScan = async (id: string) => {
+    const deadline = Date.now() + MAX_POLL_MS;
+    let failures = 0;
+    while (Date.now() < deadline) {
+      let status;
+      try {
+        status = await getScanStatus(id);
+        failures = 0;
+      } catch {
+        failures++;
+        if (failures >= 3) break;
+        setScanPhase("Reconnecting to scan status");
+        await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+        continue;
+      }
+      const view = terminalStatus(status);
+      setScanStatus(view);
+      setScanPhase(status.phase ?? null);
+      if (view === "done" || view === "partial") {
+        setResult(status.result ?? null);
+        return;
+      }
+      if (view === "failed") {
+        setScanError(status.error ?? "Scan failed. Please try again.");
+        return;
+      }
+      if (view === "unavailable") break;
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    }
+    setScanStatus("unavailable");
+    setScanError(
+      "Could not confirm the scan result. The job may still be running. Check its status again before submitting another scan.",
+    );
+  };
+
+  const resumeScan = async () => {
+    if (!taskId || scanning) return;
+    setScanError(null);
+    setScanStatus("running");
+    setScanning(true);
+    try {
+      await pollScan(taskId);
+    } finally {
+      setScanning(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (scanning || scanStatus === "unavailable") return;
+    setTaskId(null);
+    setScanStatus(null);
+    setScanPhase(null);
     setResult(null);
     setScanError(null);
 
@@ -114,21 +200,8 @@ export default function App() {
       );
       setScannedTarget(target);
 
-      let finished = false;
-      while (!finished) {
-        const status = await getScanStatus(submission.task_id);
-        setScanStatus(status.status);
-        setScanPhase(status.phase ?? null);
-
-        if (status.status === "done" && status.result) {
-          setResult(status.result);
-          finished = true;
-        } else if (status.status === "failed") {
-          throw new Error(status.error ?? "Scan failed.");
-        } else {
-          await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-        }
-      }
+      setTaskId(submission.task_id);
+      await pollScan(submission.task_id);
     } catch (err) {
       setScanError((err as Error).message);
       setScanStatus("failed");
@@ -163,7 +236,9 @@ export default function App() {
           <div className="mt-4 flex rounded-lg bg-gray-100 p-1">
             <button
               type="button"
+              disabled={scanning || scanStatus === "unavailable"}
               onClick={() => {
+                setTaskId(null);
                 setActiveTab("github");
                 {
                   setResult(null);
@@ -182,7 +257,9 @@ export default function App() {
             </button>
             <button
               type="button"
+              disabled={scanning || scanStatus === "unavailable"}
               onClick={() => {
+                setTaskId(null);
                 setActiveTab("upload");
                 {
                   setResult(null);
@@ -231,7 +308,7 @@ export default function App() {
                 </div>
                 <button
                   type="submit"
-                  disabled={scanning}
+                  disabled={scanning || scanStatus === "unavailable"}
                   className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white shadow-xs hover:bg-indigo-700 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
                 >
                   {scanning ? "Scanning…" : "Analyze GitHub Repository"}
@@ -285,7 +362,7 @@ export default function App() {
                 </div>
                 <button
                   type="submit"
-                  disabled={scanning}
+                  disabled={scanning || scanStatus === "unavailable"}
                   className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white shadow-xs hover:bg-indigo-700 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
                 >
                   {scanning ? "Scanning…" : "Upload & Analyze Repo"}
@@ -295,19 +372,26 @@ export default function App() {
           </form>
 
           {scanError && (
-            <div className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            <div
+              role="alert"
+              className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+            >
               {scanError}
             </div>
           )}
 
           {scanStatus && (
             <div
+              role="status"
+              aria-live="polite"
               className={`mt-4 rounded-lg border p-4 ${
                 scanStatus === "failed"
                   ? "border-red-200 bg-red-50"
-                  : scanStatus === "done"
-                    ? "border-green-200 bg-green-50"
-                    : "border-indigo-100 bg-indigo-50"
+                  : scanStatus === "partial" || scanStatus === "unavailable"
+                    ? "border-yellow-200 bg-yellow-50"
+                    : scanStatus === "done"
+                      ? "border-green-200 bg-green-50"
+                      : "border-indigo-100 bg-indigo-50"
               }`}
             >
               <div className="flex items-center justify-between">
@@ -317,10 +401,11 @@ export default function App() {
                   </p>
                   <p className="mt-0.5 text-xs text-gray-600">
                     {scanStatus === "queued" && "Waiting for a worker…"}
-                    {scanStatus === "running" &&
-                      (scanPhase
-                        ? `${scanPhase.charAt(0).toUpperCase()}${scanPhase.slice(1)}…`
-                        : "Processing…")}
+                    {scanStatus === "running" && `${phaseLabel(scanPhase)}…`}
+                    {scanStatus === "partial" &&
+                      "SBOM available; vulnerability assessment incomplete."}
+                    {scanStatus === "unavailable" &&
+                      "Scan status could not be confirmed."}
                     {scanStatus === "done" && "Scan completed successfully."}
                     {scanStatus === "failed" && "Scan failed."}
                   </p>
@@ -334,9 +419,42 @@ export default function App() {
                         : "text-indigo-700 ring-indigo-600/20"
                   }`}
                 >
-                  {scanStatus.charAt(0).toUpperCase() + scanStatus.slice(1)}
+                  {scanStatus === "unavailable"
+                    ? "Status unavailable"
+                    : scanStatus.charAt(0).toUpperCase() + scanStatus.slice(1)}
                 </span>
               </div>
+              {scanning && (
+                <progress
+                  aria-label="Scan in progress"
+                  className="mt-3 h-2 w-full"
+                />
+              )}
+              {scanStatus === "unavailable" && taskId && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={resumeScan}
+                    disabled={scanning}
+                    className="rounded border border-gray-400 bg-white px-3 py-2 text-sm font-medium"
+                  >
+                    Check scan status again
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTaskId(null);
+                      setScanStatus(null);
+                      setScanPhase(null);
+                      setScanError(null);
+                    }}
+                    disabled={scanning}
+                    className="rounded border border-gray-400 bg-white px-3 py-2 text-sm"
+                  >
+                    Stop tracking (does not cancel job)
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -378,19 +496,32 @@ export default function App() {
               </button>
             </div>
 
-            {!result.vulns_ok && (
-              <p className="rounded-md border border-yellow-200 bg-yellow-50 p-2.5 text-xs text-yellow-800">
-                Could not reach the OSV database, so vulnerabilities were not
-                checked.
+            {isPartial(result) && (
+              <p
+                role="alert"
+                className="rounded-md border border-yellow-200 bg-yellow-50 p-2.5 text-sm text-yellow-800"
+              >
+                {result.error_message ??
+                  "Vulnerability assessment was incomplete. The SBOM is still available."}
+              </p>
+            )}
+            {result.components.length === 0 && (
+              <p className="rounded-md border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700">
+                No dependencies were detected. This does not establish that the
+                repository has no security risks. You can still download its
+                SBOM.
               </p>
             )}
 
-            <SecuritySummary
-              components={result.components}
-              vulnsOk={result.vulns_ok}
+            <ScanComponents
+              key={`components-${result.scan_id ?? taskId ?? "result"}`}
+              result={result}
             />
 
-            <ResultsTable components={result.components} />
+            <ScanFindings
+              key={`findings-${result.scan_id ?? taskId ?? "result"}`}
+              result={result}
+            />
           </div>
         )}
 

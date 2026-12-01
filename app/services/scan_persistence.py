@@ -168,6 +168,12 @@ def persist_assessment(scan_id, component_ids, rows, associations, file_findings
                 "cvss_score": finding["cvss"], "severity_band": finding["severity_band"],
                 "cached_at": datetime.now(UTC),
             }
+            # Grype may omit these fields. Do not overwrite previously cached
+            # details with null or an empty list just because a source omitted them.
+            if finding.get("description"):
+                values["details"] = finding["description"]
+            if finding.get("references"):
+                values["references"] = [{"url": url, "type": "ADVISORY"} for url in finding["references"]]
             statement = insert(Vulnerability).values(**values)
             session.execute(statement.on_conflict_do_update(
                 index_elements=[Vulnerability.osv_id],
