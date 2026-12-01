@@ -6,6 +6,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from app.schemas.component import Component, ComponentProperty, Confidence
+
 
 class LinkedPackage(BaseModel):
     package: str
@@ -140,4 +142,59 @@ def collect_build_deps(workspace: Path) -> CapturedBuildDeps:
         linked_packages=linked,
         compile_libraries=libs,
         compile_includes=includes,
+    )
+
+def normalize_build_deps(deps: CapturedBuildDeps) -> list[Component]:
+    """Convert captured build dependencies into deduplicated CycloneDX/SBOM Components."""
+    components: list[Component] = []
+    seen_purls: set[str] = set()
+    seen_names: set[str] = set()
+
+    # 1. Linked system packages (exact Debian package + version -> PURL for Grype)
+    for pkg in deps.linked_packages:
+        purl = f"pkg:deb/debian/{pkg.package}@{pkg.version}?arch={pkg.arch}"
+        if purl in seen_purls:
+            continue
+        seen_purls.add(purl)
+        seen_names.add(pkg.package.lower())
+        components.append(
+            Component(
+                name=pkg.package,
+                version=pkg.version,
+                type="library",
+                purl=purl,
+                locations=[pkg.library_path],
+                source="sandbox-build",
+                confidence=Confidence.OBSERVED,
+                properties=[
+                    ComponentProperty(name="arch", value=pkg.arch),
+                    ComponentProperty(name="library_path", value=pkg.library_path),
+                ],
+            )
+        )
+
+    # 2. Compiler -l flags (fallback for static/unmapped libs)
+    for lib in deps.compile_libraries:
+        if lib.lower() in seen_names:
+            continue
+        seen_names.add(lib.lower())
+        components.append(
+            Component(
+                name=lib,
+                type="library",
+                source="sandbox-build",
+                confidence=Confidence.INFERRED,
+                properties=[ComponentProperty(name="flag", value=f"-l{lib}")],
+            )
+        )
+
+    return components
+
+def _is_external_include(path: str) -> bool:
+    if path == "/workspace" or path.startswith("/workspace/"):
+        return False
+    return (
+        path.startswith("/")
+        or ".." in Path(path).parts
+        or any(v in path for v in ("third_party", "vendor", "deps", "external"))
     )
