@@ -1,8 +1,10 @@
+import { Fragment, useState } from 'react'
 import type { ScanResult } from './api/scan'
 import { isPartial, scoreLabel } from './scanPresentation'
 import VulnerabilityDetails from './VulnerabilityDetails'
 
 export default function ScanFindings({ result }: { result: ScanResult }) {
+  const [expanded, setExpanded] = useState<string | null>(null)
   const findings = result.findings ?? []
   const fileFindings = result.scan_findings ?? []
   return (
@@ -19,18 +21,23 @@ export default function ScanFindings({ result }: { result: ScanResult }) {
                 <th className="p-2">Advisory</th><th className="p-2">Component</th><th className="p-2">Severity</th><th className="p-2">CVSS</th><th className="p-2">Fixed versions</th>
               </tr></thead>
               <tbody className="divide-y divide-gray-100">
-                {findings.map((f, i) => <tr key={`${f.vuln_id}-${f.purl}-${i}`}>
+                {findings.map((f, i) => {
+                  const key = `${f.vuln_id}-${f.purl}-${i}`
+                  const isExpanded = expanded === key
+                  return <Fragment key={key}><tr>
                   <td className="p-2 font-medium">{f.vuln_id ?? 'Unknown'}{f.aliases?.length > 0 && <p className="text-xs text-gray-500">{f.aliases.join(', ')}</p>}</td>
                   <td className="p-2" title={f.purl ?? ''}>{f.name ?? 'Unknown'} {f.version ?? ''}</td>
                   <td className="p-2 capitalize">{f.severity_band ?? f.severity}</td>
                   <td className="p-2">{scoreLabel(f.normalized_cvss === undefined ? f.cvss : f.normalized_cvss, f.cvss_estimated)}</td>
                   <td className="p-2">
-                    <details>
-                      <summary className="cursor-pointer font-medium text-indigo-700">{f.recommended_upgrade ? `Upgrade candidate: ${f.recommended_upgrade}` : 'View remediation'}</summary>
-                      <VulnerabilityDetails finding={f} />
-                    </details>
+                    <p>{f.fixed_in?.length ? f.fixed_in.join(', ') : 'None reported'}</p>
+                    <button type="button" aria-expanded={isExpanded} onClick={() => setExpanded(isExpanded ? null : key)} className="mt-1 cursor-pointer text-xs font-medium text-indigo-700 underline">
+                      {isExpanded ? 'Hide remediation' : f.recommended_upgrade ? `Upgrade candidate: ${f.recommended_upgrade}` : 'View remediation'}
+                    </button>
                   </td>
-                </tr>)}
+                </tr>
+                {isExpanded && <tr><td colSpan={5} className="bg-gray-50 px-4 py-3"><VulnerabilityDetails finding={f} /></td></tr>}
+                </Fragment>})}
               </tbody>
             </table>
           </div>

@@ -9,13 +9,24 @@ import {
 import ResultsTable from "./ResultsTable";
 import SecuritySummary from "./SecuritySummary";
 import ScanFindings from "./ScanFindings";
-import { isPartial, phaseLabel, terminalStatus, type ViewStatus } from "./scanPresentation";
+import { initialComponentView, isPartial, phaseLabel, selectSummarySeverity, terminalStatus, type ViewStatus } from "./scanPresentation";
 
 type Status = "loading" | "ok" | "error";
 type Tab = "github" | "upload";
 
 const POLL_MS = 5000;
 const MAX_POLL_MS = 10 * 60 * 1000;
+
+function ScanComponents({ result }: { result: ScanResult }) {
+  const vulnsOk = !isPartial(result);
+  const [view, setView] = useState(() => initialComponentView(result.components, vulnsOk));
+  return <>
+    <SecuritySummary components={result.components} vulnsOk={vulnsOk} summary={result.summary}
+      selectedSeverity={view.tab === 'assessed' ? view.filter : 'all'}
+      onSelectSeverity={band => setView(old => selectSummarySeverity(old, band))} />
+    <ResultsTable components={result.components} vulnsOk={vulnsOk} view={view} setView={setView} />
+  </>;
+}
 
 function StatusBadge({ label, status }: { label: string; status: Status }) {
   const styles = {
@@ -451,13 +462,7 @@ export default function App() {
               </p>
             )}
 
-            <SecuritySummary
-              components={result.components}
-              vulnsOk={!isPartial(result)}
-              summary={result.summary}
-            />
-
-            <ResultsTable components={result.components} vulnsOk={!isPartial(result)} />
+            <ScanComponents key={result.scan_id ?? taskId ?? 'result'} result={result} />
             <ScanFindings result={result} />
           </div>
         )}
