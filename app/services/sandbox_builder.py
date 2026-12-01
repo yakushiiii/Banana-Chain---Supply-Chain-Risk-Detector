@@ -124,6 +124,16 @@ def run_sandboxed_build(
 
     started = time.monotonic()
     try:
+        # Ensure non-root `builder` inside the container can write build artifacts into /workspace
+        for p in [workspace, *workspace.rglob("*")]:
+            try:
+                mode = p.stat().st_mode
+                new_mode = mode | 0o666
+                if mode & 0o100:
+                    new_mode |= 0o111
+                p.chmod(new_mode)
+            except OSError:
+                pass
         proc = subprocess.run(
             docker_cmd,
             capture_output=True,

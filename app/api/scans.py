@@ -86,6 +86,8 @@ def create_scan(
         ),
     ],
     session: Annotated[Session, Depends(get_session)],
+    capture_build_deps: bool = False,
+    build_limits: dict | None = None,
 ) -> ScanAccepted:
     url = str(request.repo_url)
     try:
@@ -100,7 +102,7 @@ def create_scan(
 
     # Commit first so a worker can read the scan by ID as soon as it receives it.
     try:
-        enqueue_scan(scan.id)
+        enqueue_scan(scan.id, capture_build_deps=capture_build_deps, build_limits=build_limits)
     except ScanQueueError as exc:
         # Avoid leaving an unprocessable job permanently in `queued`.
         scan.status = "failed"

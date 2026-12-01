@@ -27,10 +27,31 @@ class CapturedBuildDeps(BaseModel):
 IN_CONTAINER_CAPTURE_CMD = r"""
 : > .banana-linked-libs.tsv
 tmp_sos=$(mktemp)
+ldcache=$(mktemp)
+queue=$(mktemp)
+next_queue=$(mktemp)
+seen_names=$(mktemp)
+ldconfig -p > "$ldcache" 2>/dev/null
+
+# Seed queue with direct NEEDED libraries from compiled binaries in /workspace
 find /workspace -maxdepth 5 -type f \( -executable -o -name '*.so*' \) 2>/dev/null | while IFS= read -r bin; do
-  readelf -h "$bin" >/dev/null 2>&1 || continue
-  ldd "$bin" 2>/dev/null | awk '/=> \// {print $3}' >> "$tmp_sos"
+  readelf -d "$bin" 2>/dev/null | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'
+done | sort -u > "$queue"
+
+# Walk transitive NEEDED libraries via system .so files in ldconfig cache
+while [ -s "$queue" ]; do
+  : > "$next_queue"
+  while IFS= read -r libname; do
+    grep -Fxq "$libname" "$seen_names" && continue
+    printf '%s\n' "$libname" >> "$seen_names"
+    so=$(awk -v lib="$libname" '$1 == lib {print $NF; exit}' "$ldcache")
+    [ -n "$so" ] || continue
+    printf '%s\n' "$so" >> "$tmp_sos"
+    readelf -d "$so" 2>/dev/null | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' >> "$next_queue"
+  done < "$queue"
+  sort -u "$next_queue" > "$queue"
 done
+
 sort -u "$tmp_sos" | while IFS= read -r so; do
   pkg=$(dpkg -S "$so" 2>/dev/null | head -n 1 | cut -d: -f1)
   if [ -z "$pkg" ]; then
@@ -43,7 +64,7 @@ sort -u "$tmp_sos" | while IFS= read -r so; do
     fi
   fi
 done
-rm -f "$tmp_sos"
+rm -f "$tmp_sos" "$ldcache" "$queue" "$next_queue" "$seen_names"
 """
 
 

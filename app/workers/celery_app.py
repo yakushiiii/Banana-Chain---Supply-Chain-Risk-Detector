@@ -42,6 +42,8 @@ from app.services.scan_persistence import (
     update_scan_status,
 )
 from app.services.workspace import clean_stale_workspaces, remove_workspace, workspace
+from app.services.build_deps import normalize_build_deps
+from app.services.sandbox_builder import BuildLimits, run_sandboxed_build
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +101,32 @@ def _status(task, status: str, **extra):
         },
     )
 
+def _merge_components_into_sbom(sbom: dict, components: list) -> None:
+    existing = sbom.setdefault("components", [])
+    seen_purls = {c.get("purl") for c in existing if c.get("purl")}
+    seen_keys = {(c.get("name"), c.get("version")) for c in existing}
+
+    for comp in components:
+        if comp.purl and comp.purl in seen_purls:
+            continue
+        if not comp.purl and (comp.name, comp.version) in seen_keys:
+            continue
+        if comp.purl:
+            seen_purls.add(comp.purl)
+        seen_keys.add((comp.name, comp.version))
+        entry = {
+            "name": comp.name,
+            "type": comp.type,
+            "properties": [
+                {"name": p.name, "value": p.value} for p in comp.properties
+            ],
+        }
+        if comp.version is not None:
+            entry["version"] = comp.version
+        if comp.purl is not None:
+            entry["purl"] = comp.purl
+        existing.append(entry)
+
 
 @celery_app.task(bind=True, name="scan_repository")
 def scan_repository(
@@ -106,14 +134,16 @@ def scan_repository(
     scan_id: str,
     repo_url: str | None = None,
     upload_dir: str | None = None,
+    capture_build_deps: bool = False,
+    build_limits: dict | None = None,
 ):
     """Process a database-backed scan or uploaded files."""
 
     with scan_context(scan_id):
-        return _scan_repository(self, scan_id, repo_url, upload_dir)
+        return _scan_repository(self, scan_id, repo_url, upload_dir, capture_build_deps, build_limits)
 
 
-def _scan_repository(self, scan_id, repo_url, upload_dir):
+def _scan_repository(self, scan_id, repo_url, upload_dir, capture_build_deps, build_limits):
     scan_uuid = UUID(scan_id)
     database_scan = repo_url is None and upload_dir is None
     database_started = False
@@ -231,6 +261,35 @@ def _scan_repository(self, scan_id, repo_url, upload_dir):
                            for c in sbom.get("components", []))
                 ):
                     raise InvalidSbom()
+                
+                sandbox_findings: list[Finding] = []
+                if capture_build_deps:
+                    progress("building in sandbox", "scanning")
+                    with stage(logger, "sandboxed build"):
+                        try:
+                            limits = BuildLimits(**build_limits) if build_limits else None
+                            build_res = run_sandboxed_build(ctx.workspace_path, limits=limits)
+                            if build_res.succeeded and build_res.captured_deps:
+                                captured = normalize_build_deps(build_res.captured_deps)
+                                tsv = ctx.workspace_path / ".banana-linked-libs.tsv"
+                                _merge_components_into_sbom(sbom, captured)
+                            else:
+                                sandbox_findings.append(
+                                    Finding(
+                                        kind="sandbox_build",
+                                        severity="medium",
+                                        message=build_res.error_message
+                                        or "Sandboxed C/C++ build failed; showing static SBOM only.",
+                                    )
+                                )
+                        except Exception:  # noqa: BLE001 - sandbox failure must not abort static SBOM
+                            sandbox_findings.append(
+                                Finding(
+                                    kind="sandbox_build",
+                                    severity="medium",
+                                    message="Sandboxed C/C++ build failed unexpectedly; showing static SBOM only.",
+                                )
+                            )
 
             component_ids = [uuid4() for _ in unique_components(sbom)]
             progress("saving SBOM", "persisting")
@@ -242,6 +301,7 @@ def _scan_repository(self, scan_id, repo_url, upload_dir):
             progress("checking files", "checking_files")
             with stage(logger, "checking files"):
                 file_findings = check_files(ctx.workspace_path)
+                file_findings.extend(sandbox_findings)
 
             progress("analyzing", "matching")
             partial = False
