@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react' // CHANGED: added useEffect
+import { useEffect, useMemo, useState } from 'react'
 import type { ComponentRow } from './api/scan'
 
 type SortKey = 'name' | 'vuln_count' | 'severity'

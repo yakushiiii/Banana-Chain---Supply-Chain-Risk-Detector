@@ -7,7 +7,6 @@ import ResultsTable from '../src/ResultsTable'
 import SecuritySummary from '../src/SecuritySummary'
 
 // --- test data -------------------------------------------------------------
-// If your ComponentRow type has different fields, adjust this helper.
 
 const row = (overrides: Partial<ComponentRow>): ComponentRow =>
   ({
@@ -30,7 +29,7 @@ const CLEAN_NAMES = ['idna', 'certifi', 'urllib3']
 
 const mixed = [
   clean('idna'),
-  vulnerable('left-pad', 'Low', 1), // listed out of order on purpose
+  vulnerable('left-pad', 'Low', 1),
   clean('certifi'),
   vulnerable('jinja2', 'High', 3),
   clean('urllib3'),
@@ -40,7 +39,7 @@ const allVulnerable = [vulnerable('jinja2', 'High', 3), vulnerable('left-pad', '
 
 const groupButton = () => screen.getByRole('button', { name: /no known vulnerabilities/ })
 
-// --- criterion 1: collapsed automatically, shown on expand ------------------
+// collapsed automatically, shown on expand 
 
 describe('clean packages are collapsed and shown on expand', () => {
   it('hides clean packages by default and shows one summary row', () => {
@@ -108,7 +107,7 @@ describe('clean packages are collapsed and shown on expand', () => {
   })
 })
 
-// --- criterion 2: count matches the "Clean / Safe" card ---------------------
+// count matches the "Clean / Safe" card 
 
 describe('group count matches the Clean / Safe card in SecuritySummary', () => {
   it.each([
@@ -133,7 +132,7 @@ describe('group count matches the Clean / Safe card in SecuritySummary', () => {
   })
 })
 
-// --- criterion 3: no empty group --------------------------------------------
+// no empty group 
 
 describe('a scan with no clean packages does not show an empty group', () => {
   it('has no group row or toggle button', () => {
