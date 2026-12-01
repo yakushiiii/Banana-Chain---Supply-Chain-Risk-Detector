@@ -1,8 +1,10 @@
 """Background repository and uploaded-file scanning."""
 
+import json
 import logging
 import os
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 from uuid import UUID
@@ -16,12 +18,21 @@ from app.pipeline.ingest.url import (
 from app.schemas import ScanContext
 from app.services.build_detect import detect_build
 from app.services.clone import clone_repo
+from app.services.scan_errors import (
+    PARTIAL_MESSAGE,
+    InvalidSbom,
+    SyftError,
+    is_timeout,
+    safe_failure,
+)
+from app.services.scan_logging import scan_context, stage
 from app.services.scan_persistence import (
     fail_scan,
     persist_scan_results,
     start_scan,
     update_scan_status,
 )
+from app.services.workspace import clean_stale_workspaces, remove_workspace, workspace
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +53,12 @@ celery_app = Celery(
 )
 
 celery_app.conf.update(
+    beat_schedule={
+        "clean-stale-scan-workspaces": {
+            "task": "clean_scan_workspaces",
+            "schedule": 300.0,
+        },
+    },
     task_track_started=True,
     task_acks_late=True,
     worker_prefetch_multiplier=1,
@@ -52,6 +69,15 @@ celery_app.conf.update(
         os.getenv("CELERY_HARD_TIME_LIMIT", "360")
     ),
 )
+
+
+@celery_app.task(name="clean_scan_workspaces")
+def clean_scan_workspaces():
+    # A live scan must finish or be killed well before it becomes stale.
+    max_age = int(os.getenv("SCAN_WORKSPACE_MAX_AGE", "3600"))
+    if max_age <= int(celery_app.conf.task_time_limit) + 60:
+        raise ValueError("Workspace maximum age must exceed the hard scan limit by at least 60 seconds.")
+    return clean_stale_workspaces(max_age)
 
 
 def _status(task, status: str, **extra):
@@ -73,6 +99,11 @@ def scan_repository(
 ):
     """Process a database-backed scan or uploaded files."""
 
+    with scan_context(scan_id):
+        return _scan_repository(self, scan_id, repo_url, upload_dir)
+
+
+def _scan_repository(self, scan_id, repo_url, upload_dir):
     scan_uuid = UUID(scan_id)
     database_scan = repo_url is None and upload_dir is None
     database_started = False
@@ -92,7 +123,8 @@ def scan_repository(
 
     try:
         if database_scan:
-            repo_url = start_scan(scan_uuid)
+            with stage(logger, "starting"):
+                repo_url = start_scan(scan_uuid)
             database_started = True
 
         if bool(repo_url) == bool(upload_dir):
@@ -100,19 +132,13 @@ def scan_repository(
                 "Provide exactly one scan source."
             )
 
-        with tempfile.TemporaryDirectory(
-            prefix=f"scan-{scan_uuid}-"
-        ) as tmp:
-            tmp_dir = Path(tmp)
+        with workspace(scan_uuid) as tmp_dir:
 
             if repo_url:
                 progress("cloning", "cloning")
 
-                normalized_url, _, _ = (
-                    validate_and_normalize_github_url(
-                        repo_url
-                    )
-                )
+                with stage(logger, "validating URL"):
+                    normalized_url, _, _ = validate_and_normalize_github_url(repo_url)
 
                 ctx = ScanContext(
                     scan_id=scan_uuid,
@@ -120,7 +146,8 @@ def scan_repository(
                     workspace_path=tmp_dir / "repo",
                 )
 
-                clone_repo(ctx)
+                with stage(logger, "cloning"):
+                    clone_repo(ctx)
                 commit_sha = ctx.commit_sha
 
             else:
@@ -139,13 +166,14 @@ def scan_repository(
 
                 upload_path = source
 
-                for item in source.iterdir():
-                    destination = tmp_dir / item.name
+                with stage(logger, "preparing"):
+                    for item in source.iterdir():
+                        destination = tmp_dir / item.name
 
-                    if item.is_dir():
-                        shutil.copytree(item, destination)
-                    else:
-                        shutil.copy2(item, destination)
+                        if item.is_dir():
+                            shutil.copytree(item, destination)
+                        else:
+                            shutil.copy2(item, destination)
 
                 ctx = ScanContext(
                     scan_id=scan_uuid,
@@ -154,73 +182,88 @@ def scan_repository(
 
             progress("detecting build system", "scanning")
 
-            ctx.build_system = detect_build(
-                ctx.workspace_path
-            )
+            with stage(logger, "detecting build system"):
+                ctx.build_system = detect_build(ctx.workspace_path)
 
             progress("scanning", "scanning")
 
-            sbom = run_syft.generate_sbom(
-                ctx.workspace_path
-            )
+            with stage(logger, "scanning"):
+                try:
+                    sbom = run_syft.generate_sbom(ctx.workspace_path)
+                except json.JSONDecodeError:
+                    raise InvalidSbom() from None
+                except (OSError, subprocess.CalledProcessError):
+                    raise SyftError() from None
+                if (
+                    not isinstance(sbom, dict)
+                    or sbom.get("bomFormat") != "CycloneDX"
+                    or not isinstance(sbom.get("specVersion"), str)
+                    or not sbom["specVersion"]
+                    or not isinstance(sbom.get("components", []), list)
+                    or any(not isinstance(c, dict) or not c.get("name") or not c.get("type")
+                           for c in sbom.get("components", []))
+                ):
+                    raise InvalidSbom()
 
             progress("analyzing", "matching")
 
+            partial = False
             try:
-                findings = run_grype.scan_sbom(sbom)
-            except run_grype.GrypeError:
-                if database_started:
-                    persist_scan_results(
-                        scan_uuid,
-                        sbom,
-                        commit_sha,
-                        partial=True,
-                    )
+                with stage(logger, "matching"):
+                    findings = run_grype.scan_sbom(sbom)
+            except run_grype.GrypeError as exc:
+                if is_timeout(exc):
+                    raise
+                partial = True
+                findings = []
+                logger.warning("Vulnerability assessment incomplete")
 
-                raise
+            progress("scoring", "scoring")
+            with stage(logger, "scoring"):
+                rows = run_grype.rows_from_findings(sbom, findings)
+                if partial:
+                    for row in rows:
+                        row.update(vuln_count=None, severity="Not checked", rank=-2)
 
-            rows = run_grype.rows_from_findings(
-                sbom,
-                findings,
-            )
+        # Finish workspace cleanup before marking the scan terminal.
+        if upload_path is not None:
+            remove_workspace(upload_path)
+            upload_path = None
 
-            if database_started:
-                progress("saving results", "persisting")
+        if database_started:
+            progress("saving results", "persisting")
+            with stage(logger, "persisting"):
+                persist_scan_results(scan_uuid, sbom, commit_sha, partial=partial)
 
-                persist_scan_results(
-                    scan_uuid,
-                    sbom,
-                    commit_sha,
-                )
+        return {
+            "scan_id": scan_id,
+            "component_count": len(rows),
+            "vulns_ok": not partial,
+            "components": rows,
+            "findings": findings,
+            "sbom": sbom,
+            "status": "partial" if partial else "completed",
+            "error_message": PARTIAL_MESSAGE if partial else None,
+        }
 
-            return {
-                "scan_id": scan_id,
-                "component_count": len(rows),
-                "vulns_ok": True,
-                "components": rows,
-                "findings": findings,
-                "sbom": sbom,
-            }
-
-    except Exception:
-        logger.exception("Scan %s failed", scan_id)
+    except Exception as exc:  # noqa: BLE001
+        failure = safe_failure(exc)
+        logger.error("Scan failed: %s (%s)", failure, type(exc).__name__)
 
         if database_started:
             try:
                 fail_scan(
                     scan_uuid,
-                    "Scan failed. Please try again.",
+                    str(failure),
                 )
-            except Exception:
-                logger.exception(
-                    "Could not persist scan failure."
-                )
+            except Exception: #noqa: BLE001
+                logger.error("Could not persist scan failure.")
 
-        raise
+        raise failure from None
 
     finally:
         if upload_path is not None:
-            shutil.rmtree(
-                upload_path,
-                ignore_errors=True,
-            )
+            try:
+                remove_workspace(upload_path)
+            except OSError:
+                logger.error("Could not clean uploaded files.")

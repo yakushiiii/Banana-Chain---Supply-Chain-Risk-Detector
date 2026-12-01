@@ -22,7 +22,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 RUN groupadd --gid 10001 banana \
   && useradd --uid 10001 --gid 10001 --create-home banana \
-  && mkdir -p /tmp/banana-chain-scans \
-  && chown banana:banana /tmp/banana-chain-scans
+  && mkdir -p /tmp/banana-chain-scans /tmp/banana-chain-workspaces \
+  && chown banana:banana /tmp/banana-chain-scans /tmp/banana-chain-workspaces
 
 USER banana
