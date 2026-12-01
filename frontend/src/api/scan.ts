@@ -11,6 +11,7 @@ export type ComponentRow = {
   assessment_status?: 'assessed' | 'not_assessed'
   assessment_reason?: string | null
   risk_score_estimated?: boolean
+  vulnerabilities?: VulnerabilityFinding[]
 }
 
 /** The complete CycloneDX document returned by Syft. */
@@ -33,6 +34,11 @@ export type VulnerabilityFinding = {
   cvss_estimated?: boolean
   fixed_in: string[]
   fix_state?: string | null
+  description?: string | null
+  references?: string[]
+  url?: string | null
+  recommended_upgrade?: string | null
+  remediation_message?: string
 }
 
 export type ScanFinding = {

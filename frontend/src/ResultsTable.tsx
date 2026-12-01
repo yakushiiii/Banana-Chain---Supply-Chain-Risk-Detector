@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { ComponentRow } from './api/scan'
 import { componentSeverity, scoreLabel } from './scanPresentation'
+import VulnerabilityDetails from './VulnerabilityDetails'
 
 type SortKey = 'name' | 'vuln_count' | 'severity' | 'risk_score'
 
@@ -99,7 +100,17 @@ export default function ResultsTable({ components, vulnsOk = true }: { component
                 </td>
                 <td className="px-3 py-2 text-gray-600">{c.version ?? 'N/A'}</td>
                 <td className="px-3 py-2 text-gray-600">{c.type}</td>
-                <td className="px-3 py-2 text-gray-900">{c.vuln_count ?? 'N/A'}</td>
+                <td className="px-3 py-2 text-gray-900">
+                  {c.vuln_count ?? 'N/A'}
+                  {vulnsOk && (c.vuln_count ?? 0) > 0 && (c.vulnerabilities?.length ? (
+                    <details className="mt-1 min-w-32">
+                      <summary className="cursor-pointer text-xs font-medium text-indigo-700">View details</summary>
+                      <div className="mt-2 space-y-2">
+                        {c.vulnerabilities.map((finding, index) => <VulnerabilityDetails key={`${finding.vuln_id}-${index}`} finding={finding} />)}
+                      </div>
+                    </details>
+                  ) : <p className="text-xs text-gray-500">Details unavailable</p>)}
+                </td>
                 <td className="px-3 py-2">
                   <span
                     className={`rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${BADGE[c.severity] ?? BADGE.Unknown}`}

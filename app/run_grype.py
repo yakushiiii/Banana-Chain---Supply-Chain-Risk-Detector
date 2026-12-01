@@ -9,6 +9,7 @@ import json
 import subprocess
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 SEVERITY_ORDER = ["Critical", "High", "Medium", "Low", "Negligible", "Unknown"]
 
@@ -52,6 +53,45 @@ def scan_sbom(sbom: dict, timeout: int = 300) -> list[dict]:
     return parse_report(report)
 
 
+def _strings(values) -> list[str]:
+    """Keep distinct nonempty strings, without reordering ecosystem versions."""
+    if not isinstance(values, list):
+        return []
+    return list(dict.fromkeys(v.strip() for v in values if isinstance(v, str) and v.strip()))
+
+
+def _reference_urls(values) -> list[str]:
+    urls = []
+    for value in _strings(values):
+        try:
+            parsed = urlsplit(value)
+            if parsed.scheme in {"http", "https"} and parsed.hostname and not parsed.username and not parsed.password:
+                urls.append(value)
+        except ValueError:
+            continue
+    return urls
+
+
+def remediation(finding: dict) -> dict:
+    """Recommend only a single explicitly reported fix, never guess version ordering."""
+    versions = _strings(finding.get("fixed_in"))
+    state = str(finding.get("fix_state") or "unknown").lower()
+    installed = finding.get("version")
+    candidates = [v for v in versions if v != installed]
+    recommended = candidates[0] if state == "fixed" and len(versions) == 1 and len(candidates) == 1 and installed else None
+    if recommended:
+        message = f"Consider upgrading to {recommended}; verify compatibility and rescan."
+    elif state == "fixed" and candidates:
+        message = "Review the reported fixed versions for your release branch; verify compatibility and rescan."
+    elif state == "wont-fix":
+        message = "Upstream reports that this advisory will not be fixed; review alternatives or mitigations."
+    elif state == "not-fixed":
+        message = "No fix is currently reported; review mitigations or alternatives."
+    else:
+        message = "No reliable upgrade target is available from this report; review the advisory."
+    return {"fixed_in": versions, "recommended_upgrade": recommended, "remediation_message": message}
+
+
 def parse_report(report: dict) -> list[dict]:
     """Turn Grype's JSON report into a simple flat list."""
     findings = []
@@ -59,7 +99,10 @@ def parse_report(report: dict) -> list[dict]:
         vuln = match.get("vulnerability", {})
         artifact = match.get("artifact", {})
         fix = vuln.get("fix") or {}
-        findings.append({
+        description = vuln.get("description")
+        source = vuln.get("dataSource")
+        urls = _reference_urls([source, *_strings(vuln.get("urls"))])
+        finding = {
             "purl": artifact.get("purl"),
             "cpes": artifact.get("cpes") or [],
             "name": artifact.get("name"),
@@ -69,10 +112,14 @@ def parse_report(report: dict) -> list[dict]:
             "aliases": [r["id"] for r in match.get("relatedVulnerabilities", []) if "id" in r],
             "severity": vuln.get("severity") or "Unknown",
             "cvss": _best_cvss(vuln.get("cvss")),
-            "fixed_in": fix.get("versions") or [],
+            "fixed_in": _strings(fix.get("versions")),
             "fix_state": fix.get("state"),
-            "url": vuln.get("dataSource"),
-        })
+            "url": urls[0] if urls else None,
+            "description": description if isinstance(description, str) and description.strip() else None,
+            "references": urls,
+        }
+        finding.update(remediation(finding))
+        findings.append(finding)
     findings.sort(key=lambda f: (_severity_rank(f["severity"]), f["name"] or "", f["vuln_id"] or ""))
     return findings
 
