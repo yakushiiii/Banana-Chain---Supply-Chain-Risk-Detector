@@ -1,0 +1,14 @@
+{
+  "openssl": {
+    "cpes": [{"vendor": "openssl", "product": "openssl"}],
+    "aliases": ["openssl", "ssl", "crypto", "libssl", "libcrypto", "openssl::ssl", "openssl::crypto"]
+  },
+  "zlib": {
+    "cpes": [{"vendor": "zlib", "product": "zlib"}],
+    "aliases": ["zlib", "z", "libz", "zlib::zlib"]
+  },
+  "sdl2": {
+    "cpes": [{"vendor": "libsdl", "product": "sdl"}, {"vendor": "libsdl", "product": "simple_directmedia_layer"}],
+    "aliases": ["sdl2", "sdl", "sdl2main", "sdl2::sdl2"]
+  }
+}
