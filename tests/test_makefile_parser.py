@@ -177,12 +177,12 @@ def test_expand():
     v = {"CC": "gcc", "LIBS": "-lssl -lz", "ALL": "$(LIBS) -lm"}
     assert expand("$(CC) x ${CC}", v) == "gcc x gcc"
     assert expand("$(ALL)", v).split() == ["-lssl", "-lz", "-lm"]
-    assert expand("a $(NOPE) b", v).split() == ["a", "b"]
+    assert expand("a $(NOPE) b", v) == "a $(NOPE) b"
     assert expand("$(shell pkg-config --libs x)", v) == "$(shell pkg-config --libs x)"
     expand("$(A)", {"A": "$(B)", "B": "$(A)"})   # must finish, not loop forever
 
 
-# ---------- unit tests: flags ----------
+# unit tests: flags
 
 
 def test_find_pkg_config_skips_options_and_handles_names():
@@ -245,3 +245,7 @@ def test_add_finding_merges_without_duplicates():
     assert components["ssl"].locations == ["Makefile:3", "src/Makefile:7"]
     assert props(components["ssl"]) == {("evidence", "link-flag"), ("evidence", "include-path")}
     assert props(components["m"]) == {("evidence", "link-flag"), ("system", "true")}
+
+def test_undefined_variable_does_not_create_fake_library(tmp_path):
+    found = parse(tmp_path, {"Makefile": "CFLAGS = -I$(SRC_DIR)/utils\nLIBS = -l$(LIBNAME) -lssl\n"})
+    assert set(found) == {"ssl"}

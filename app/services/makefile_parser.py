@@ -54,7 +54,7 @@ def collect_variables(lines):
 def expand(text, variables):
     def replace(m):
         var_to_replace = m.group(1) or m.group(2)
-        return variables.get(var_to_replace, "")
+        return variables.get(var_to_replace, m.group(0))
 
     for _ in range(10):
         new = VAR_REF.sub(replace, text)
@@ -73,7 +73,7 @@ def find_pkg_configs(expanded_lines):
     for index, text in expanded_lines:
         for call in PKG_CONFIG.findall(text):
             for item in call.split():
-                if not item.startswith("-"):
+                if not item.startswith("-") and "$" not in item:
                     pkgs.append((index, item))        
     return pkgs
 
@@ -105,16 +105,16 @@ def find_flags(lines):
                 name = word[2:]
             elif word.startswith("-Wl,"):
                 for piece in word.split(","):
-                    if piece.startswith("-l") and piece[2:]:
+                    if piece.startswith("-l") and piece[2:] and "$" not in piece:
                         libraries.append((index, piece[2:]))
             elif word == "-I" and i + 1 < len(words):
                 path = words[i + 1]
             elif word.startswith("-I"):
                 path = word[2:]
 
-            if name:
+            if name and "$" not in name:
                 libraries.append((index, name))
-            if path:
+            if path and "$" not in path:
                 include_paths.append((index, path))
 
     return libraries, include_paths
@@ -181,6 +181,9 @@ def parse_makefiles(workspace_path, detection):
             continue
 
         try:
+            real = full_path.resolve()
+            if not real.is_relative_to(Path(workspace_path).resolve()):
+                continue
             if full_path.stat().st_size > 5_000_000:
                 continue
             text = full_path.read_text(errors="replace")
