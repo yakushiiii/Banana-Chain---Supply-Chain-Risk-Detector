@@ -7,6 +7,12 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from app.services.build_deps import (
+    IN_CONTAINER_CAPTURE_CMD,
+    CapturedBuildDeps,
+    collect_build_deps,
+)
+
 BUILDER_IMAGE = "banana-builder-c"
 
 # Server-side hard caps for per-user configurable limits
@@ -33,17 +39,26 @@ class BuildResult(BaseModel):
     stderr: str = ""
     duration_seconds: float
     error_message: str | None = None
+    captured_deps: CapturedBuildDeps | None = None
 
 
 def _detect_build_command(workspace: Path) -> tuple[str, list[str]] | None:
     if any((workspace / name).is_file() for name in ("Makefile", "GNUmakefile", "makefile")):
-        return "make", ["sh", "-c", "make -j2"]
+        script = (
+            "bear --output .banana-compile-commands.json -- make -j2 && {\n"
+            f"{IN_CONTAINER_CAPTURE_CMD}\n"
+            "}"
+        )
+        return "make", ["sh", "-c", script]
     if (workspace / "CMakeLists.txt").is_file():
-        return "cmake", [
-            "sh",
-            "-c",
-            "cmake -B .banana-build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && cmake --build .banana-build -j2",
-        ]
+        script = (
+            "cmake -B .banana-build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "
+            "&& cmake --build .banana-build -j2 "
+            "&& cp .banana-build/compile_commands.json .banana-compile-commands.json && {\n"
+            f"{IN_CONTAINER_CAPTURE_CMD}\n"
+            "}"
+        )
+        return "cmake", ["sh", "-c", script]
     return None
 
 
@@ -126,6 +141,7 @@ def run_sandboxed_build(
             stderr=proc.stderr,
             duration_seconds=duration,
             error_message=None if proc.returncode == 0 else f"Build exited with code {proc.returncode}",
+            captured_deps=collect_build_deps(workspace) if proc.returncode == 0 else None,
         )
     except subprocess.TimeoutExpired as exc:
         _force_remove_container(container_name)
