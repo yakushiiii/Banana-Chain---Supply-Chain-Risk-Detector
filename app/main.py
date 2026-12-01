@@ -32,9 +32,11 @@ from app.services.clone import CloneError, clone_repo
 from app.services.scan_errors import public_failure_message
 from app.services.scan_logging import redact
 from app.workers.celery_app import celery_app, scan_repository
+from app.api.history import router as history_router
 
 app = FastAPI(title="Banana Chain: Supply Chain Risk Detector")
 app.include_router(scans_router)
+app.include_router(history_router)
 templates = Jinja2Templates(directory="templates")
 SCAN_UPLOAD_ROOT = Path(tempfile.gettempdir()) / "banana-chain-scans"
 
