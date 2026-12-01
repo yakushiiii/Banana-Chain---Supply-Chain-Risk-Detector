@@ -19,6 +19,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app import run_grype, run_syft
+from app.api.history import router as history_router
 from app.api.scans import create_scan, get_session
 from app.api.scans import router as scans_router
 from app.pipeline.ingest.url import (
@@ -32,7 +33,6 @@ from app.services.clone import CloneError, clone_repo
 from app.services.scan_errors import public_failure_message
 from app.services.scan_logging import redact
 from app.workers.celery_app import celery_app, scan_repository
-from app.api.history import router as history_router
 
 app = FastAPI(title="Banana Chain: Supply Chain Risk Detector")
 app.include_router(scans_router)
