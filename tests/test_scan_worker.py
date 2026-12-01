@@ -4,7 +4,9 @@ import pytest
 from billiard.exceptions import SoftTimeLimitExceeded
 from sqlalchemy.orm import Session
 
+from app.schemas import Component, Confidence
 from app.services import scan_persistence
+from app.services.clone import CloneError
 from app.services.scan_errors import TIMEOUT_MESSAGE, SafeScanFailure, ScanTimeout
 from app.services.workspace import workspace_root
 from app.workers import celery_app as worker
@@ -255,7 +257,7 @@ def test_worker_persists_vulnerabilities_and_ordered_stages(engine, queued_scan,
     monkeypatch.setattr(worker, "update_scan_status", track)
     monkeypatch.setattr(worker.run_grype, "scan_sbom", match)
     result = worker.scan_repository.run(str(queued_scan))
-    assert states == ["cloning", "scanning", "scanning", "persisting", "checking_files", "matching", "scoring"]
+    assert states == ["cloning", "scanning", "scanning", "scanning", "persisting", "checking_files", "matching", "scoring"]
     assert result["status"] == "completed"
     assert result["summary"]["max_score"] == 9.8
     assert result["summary"]["findings_count"] == 1
@@ -300,3 +302,80 @@ def test_worker_stage_failure_is_sanitized_and_cleans_workspace(
         assert scan.sbom is not None
         assert scan.summary is None
         assert "private-test-token" not in scan.error_message
+
+class FakeAnalyzer:
+    name = "fake"
+
+    def analyze(self, ctx):
+        return [Component(name="zlib", type="library", source="makefile", confidence=Confidence.INFERRED)]
+
+
+class BrokenAnalyzer:
+    name = "broken"
+
+    def analyze(self, ctx):
+        raise RuntimeError("analyzer crashed")
+
+
+def test_worker_returns_build_components(mock_scanners, monkeypatch, tmp_path):
+    monkeypatch.setenv("SCAN_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
+    monkeypatch.setattr(worker, "ANALYZERS", [FakeAnalyzer()])
+    result = worker.scan_repository.run(str(uuid4()), "https://github.com/test/repo")
+    assert result["status"] == "completed"
+    assert [c["name"] for c in result["build_components"]] == ["zlib"]
+
+
+def test_failing_analyzer_does_not_fail_scan(mock_scanners, monkeypatch, tmp_path):
+    monkeypatch.setenv("SCAN_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
+    monkeypatch.setattr(worker, "ANALYZERS", [BrokenAnalyzer(), FakeAnalyzer()])
+    result = worker.scan_repository.run(str(uuid4()), "https://github.com/test/repo")
+    assert result["status"] == "completed"
+    assert [c["name"] for c in result["build_components"]] == ["zlib"]   # the next analyzer still ran
+    assert list(workspace_root().iterdir()) == []
+
+
+def flaky_clone(errors):
+    """Returns a fake clone_repo that raises the given errors first, then succeeds."""
+    calls = []
+
+    def clone(ctx):
+        calls.append(1)
+        if errors:
+            raise errors.pop(0)
+        ctx.workspace_path.mkdir(parents=True)
+        ctx.commit_sha = "a" * 40
+
+    return clone, calls
+
+
+def test_network_clone_error_is_retried_once(mock_scanners, monkeypatch, tmp_path):
+    monkeypatch.setenv("SCAN_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
+    clone, calls = flaky_clone([CloneError("Couldn't reach the service", 503)])
+    monkeypatch.setattr(worker, "clone_repo", clone)
+    result = worker.scan_repository.run(str(uuid4()), "https://github.com/test/repo")
+    assert result["status"] == "completed"
+    assert len(calls) == 2
+
+
+def test_clone_gives_up_after_second_network_error(mock_scanners, monkeypatch, tmp_path):
+    monkeypatch.setenv("SCAN_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
+    clone, calls = flaky_clone([CloneError("failed", 502), CloneError("failed", 502)])
+    monkeypatch.setattr(worker, "clone_repo", clone)
+    with pytest.raises(SafeScanFailure, match="Could not clone"):
+        worker.scan_repository.run(str(uuid4()), "https://github.com/test/repo")
+    assert len(calls) == 2
+    assert list(workspace_root().iterdir()) == []
+
+
+@pytest.mark.parametrize("code, message", [
+    (404, "Repository not found"),
+    (413, "exceeds the allowed size"),
+    (429, "rate limit"),
+])
+def test_validation_clone_errors_are_not_retried(code, message, mock_scanners, monkeypatch, tmp_path):
+    monkeypatch.setenv("SCAN_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
+    clone, calls = flaky_clone([CloneError("nope", code)])
+    monkeypatch.setattr(worker, "clone_repo", clone)
+    with pytest.raises(SafeScanFailure, match=message):
+        worker.scan_repository.run(str(uuid4()), "https://github.com/test/repo")
+    assert len(calls) == 1
