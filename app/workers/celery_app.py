@@ -16,6 +16,7 @@ from app.pipeline.ingest.url import (
     validate_and_normalize_github_url,
 )
 from app.schemas import Finding, ScanContext
+from app.services.analyzers import ANALYZERS
 from app.services.assessment import (
     assess_components,
     check_files,
@@ -24,7 +25,7 @@ from app.services.assessment import (
     unique_components,
 )
 from app.services.build_detect import detect_build
-from app.services.clone import clone_repo
+from app.services.clone import CloneError, clone_repo
 from app.services.scan_errors import (
     PARTIAL_MESSAGE,
     InvalidSbom,
@@ -47,6 +48,7 @@ logger = logging.getLogger(__name__)
 SCAN_UPLOAD_ROOT = (
     Path(tempfile.gettempdir()) / "banana-chain-scans"
 )
+RETRYABLE_CLONE_CODES = [502, 503, 504]
 
 celery_app = Celery(
     "banana_chain",
@@ -155,7 +157,15 @@ def _scan_repository(self, scan_id, repo_url, upload_dir):
                 )
 
                 with stage(logger, "cloning"):
-                    clone_repo(ctx)
+                    for attempt in range(2):
+                        try:
+                            clone_repo(ctx)
+                            break
+                        except CloneError as e:
+                            if e.error_code not in RETRYABLE_CLONE_CODES or attempt == 1:
+                                raise 
+                            logger.warning("Clone failed (%s), retrying once", e.error_code)
+
                 commit_sha = ctx.commit_sha
 
             else:
@@ -192,6 +202,15 @@ def _scan_repository(self, scan_id, repo_url, upload_dir):
 
             with stage(logger, "detecting build system"):
                 ctx.build_system = detect_build(ctx.workspace_path)
+
+            progress("analyzing build", "scanning")
+            build_components = []
+            with stage(logger, "analyzing build"):
+                for analyzer in ANALYZERS:
+                    try:
+                        build_components.extend(analyzer.analyze(ctx))
+                    except Exception: # noqa: BLE001 - one analyzer must not fail the scan
+                        logger.warning("Analyzer %s failed", analyzer.name)
 
             progress("scanning", "scanning")
 
@@ -272,6 +291,7 @@ def _scan_repository(self, scan_id, repo_url, upload_dir):
             "scan_findings": [finding.model_dump(mode="json") for finding in file_findings],
             "summary": summary.model_dump(mode="json"),
             "sbom": sbom,
+            "build_components": [c.model_dump(mode="json") for c in build_components],
             "status": "partial" if partial else "completed",
             "error_message": PARTIAL_MESSAGE if partial else None,
         }
