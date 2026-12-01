@@ -6,6 +6,11 @@ export type ComponentRow = {
   vuln_count: number | null
   severity: string
   rank: number
+  risk_score?: number | null
+  risk_band?: string | null
+  assessment_status?: 'assessed' | 'not_assessed'
+  assessment_reason?: string | null
+  risk_score_estimated?: boolean
 }
 
 /** The complete CycloneDX document returned by Syft. */
@@ -15,12 +20,49 @@ export type CycloneDxBom = {
   [field: string]: unknown
 }
 
+export type VulnerabilityFinding = {
+  purl: string | null
+  name: string | null
+  version: string | null
+  vuln_id: string | null
+  aliases: string[]
+  severity: string
+  cvss: number | null
+  normalized_cvss?: number | null
+  severity_band?: string
+  cvss_estimated?: boolean
+  fixed_in: string[]
+  fix_state?: string | null
+}
+
+export type ScanFinding = {
+  kind: string
+  ecosystem?: string | null
+  path?: string | null
+  severity: string
+  message: string
+}
+
+export type ScanSummary = {
+  component_count: number
+  assessed_count: number
+  not_assessed_count: number
+  vulnerabilities_by_band: Record<string, number>
+  max_score: number | null
+  findings_count: number
+}
+
 export type ScanResult = {
   scan_id?: string
   component_count: number
   vulns_ok: boolean
   components: ComponentRow[]
   sbom: CycloneDxBom
+  status?: 'completed' | 'partial'
+  error_message?: string | null
+  findings?: VulnerabilityFinding[]
+  scan_findings?: ScanFinding[]
+  summary?: ScanSummary
 }
 
 /** Download the original SBOM instead of reconstructing it from result rows. */
@@ -87,6 +129,7 @@ export async function getScanStatus(
 ): Promise<ScanStatus> {
   const res = await fetch(
     `/api/scan/${encodeURIComponent(taskId)}`,
+    { signal: AbortSignal.timeout(15000), cache: 'no-store' },
   )
 
   if (!res.ok) {
