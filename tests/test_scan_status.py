@@ -127,3 +127,13 @@ def test_us_80_t_1_scan_status_maps_failure_to_failed(monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["status"] == "failed"
+
+
+def test_worker_timeout_message_is_visible(monkeypatch):
+    from app.services.scan_errors import ScanTimeout, TIMEOUT_MESSAGE
+    failure = Mock()
+    failure.state = "FAILURE"
+    failure.info = ScanTimeout(TIMEOUT_MESSAGE)
+    monkeypatch.setattr("app.main.AsyncResult", lambda *args, **kwargs: failure)
+    response = client.get("/api/scan/test-task-id")
+    assert response.json()["error"] == TIMEOUT_MESSAGE

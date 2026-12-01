@@ -29,6 +29,8 @@ from app.schemas import ScanContext
 from app.schemas.repo_scan import RepoScanCreate
 from app.services.build_detect import detect_build
 from app.services.clone import CloneError, clone_repo
+from app.services.scan_errors import public_failure_message
+from app.services.scan_logging import redact
 from app.workers.celery_app import celery_app, scan_repository
 
 app = FastAPI(title="Banana Chain: Supply Chain Risk Detector")
@@ -70,7 +72,7 @@ def scan_project(
         try:
             url, _owner, _repo = validate_and_normalize_github_url(url)
         except InvalidRepoUrl as e:
-            raise ScanError(str(e), 422) from e
+            raise ScanError(redact(str(e)), 422) from e
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
@@ -104,14 +106,12 @@ def scan_project(
                 ) from e
 
             except CloneError as e:
-                print("Clone failed:", e)
-                raise ScanError(e.message, e.error_code) from e
+                raise ScanError(public_failure_message(e), e.error_code) from None
 
         try:
             sbom = run_syft.generate_sbom(tmp_dir)
 
         except Exception as e:
-            print("Syft failed:", e)
             raise ScanError(
                 "There was an unforeseen error with one or more of your files."
             ) from e
@@ -120,7 +120,6 @@ def scan_project(
             findings = run_grype.scan_sbom(sbom)
 
         except run_grype.GrypeError as e:
-            print("Grype failed:", e)
             raise ScanError(
                 "We couldn't check this project for vulnerabilities. Please try again."
             ) from e
@@ -221,7 +220,7 @@ def api_scan(
             request = RepoScanCreate(repo_url=url)
         except ValidationError as exc:
             raise HTTPException(
-                422, exc.errors()[0]["msg"]
+                422, redact(exc.errors()[0]["msg"])
             ) from exc
 
         accepted = create_scan(request, session)
@@ -294,7 +293,7 @@ def scan_status(task_id: str):
             return {
                 "task_id": task_id,
                 "status": "failed",
-                "error": "Scan failed. Please try again.",
+                "error": public_failure_message(info),
             }
 
     except Exception as exc:

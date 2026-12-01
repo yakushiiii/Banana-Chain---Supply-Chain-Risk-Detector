@@ -1,5 +1,9 @@
 from uuid import uuid4
 
+from billiard.exceptions import SoftTimeLimitExceeded
+from app.services.scan_errors import ScanTimeout, SafeScanFailure, TIMEOUT_MESSAGE
+from app.services.workspace import workspace_root
+
 import pytest
 from sqlalchemy.orm import Session
 
@@ -118,8 +122,12 @@ def test_worker_preserves_partial_sbom(
         worker.run_grype, "scan_sbom", fail_grype
     )
 
-    with pytest.raises(worker.run_grype.GrypeError):
-        worker.scan_repository.run(str(queued_scan))
+    result = worker.scan_repository.run(str(queued_scan))
+    assert result["status"] == "partial"
+    assert result["vulns_ok"] is False
+    assert result["components"][0]["severity"] == "Not checked"
+    assert result["sbom"] == SAMPLE_SBOM
+    assert result["error_message"]
 
     with Session(engine) as session:
         scan = session.get(Scan, queued_scan)
@@ -141,7 +149,7 @@ def test_worker_records_clone_failure(
         worker, "clone_repo", fail_clone
     )
 
-    with pytest.raises(RuntimeError, match="Clone failed"):
+    with pytest.raises(SafeScanFailure, match="Scan failed"):
         worker.scan_repository.run(str(queued_scan))
 
     with Session(engine) as session:
@@ -159,5 +167,43 @@ def test_worker_rejects_unknown_scan(
         scan_persistence, "get_engine", lambda: engine
     )
 
-    with pytest.raises(ValueError, match="Scan record not found"):
+    with pytest.raises(SafeScanFailure, match="Scan failed"):
         worker.scan_repository.run(str(uuid4()))
+
+def test_worker_soft_timeout_fails_and_cleans_workspace(
+    engine, queued_scan, mock_scanners, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("SCAN_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
+
+    def timeout(path):
+        raise SoftTimeLimitExceeded()
+
+    monkeypatch.setattr(worker.run_syft, "generate_sbom", timeout)
+    with pytest.raises(ScanTimeout, match="Scan timed out"):
+        worker.scan_repository.run(str(queued_scan))
+    assert list(workspace_root().iterdir()) == []
+    with Session(engine) as session:
+        scan = session.get(Scan, queued_scan)
+        assert scan.status == "failed"
+        assert scan.error_message == TIMEOUT_MESSAGE
+
+
+def test_ten_consecutive_worker_scans_leave_no_workspace(mock_scanners, monkeypatch, tmp_path):
+    monkeypatch.setenv("SCAN_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
+    for _ in range(10):
+        result = worker.scan_repository.run(str(uuid4()), "https://github.com/test/repo")
+        assert result["status"] == "completed"
+        assert list(workspace_root().iterdir()) == []
+
+
+def test_worker_exception_cleans_workspace(mock_scanners, monkeypatch, tmp_path):
+    monkeypatch.setenv("SCAN_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
+
+    def fail(path):
+        raise RuntimeError("token=private-test-token")
+
+    monkeypatch.setattr(worker.run_syft, "generate_sbom", fail)
+    with pytest.raises(SafeScanFailure, match="Scan failed") as failure:
+        worker.scan_repository.run(str(uuid4()), "https://github.com/test/repo")
+    assert "private-test-token" not in str(failure.value)
+    assert list(workspace_root().iterdir()) == []
