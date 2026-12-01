@@ -1,7 +1,5 @@
 from pathlib import Path
 
-import pytest
-
 from app.services.build_deps import (
     CapturedBuildDeps,
     LinkedPackage,
