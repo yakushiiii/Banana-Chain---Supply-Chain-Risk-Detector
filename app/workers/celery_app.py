@@ -19,16 +19,20 @@ from app.schemas import ScanContext
 from app.services.build_detect import detect_build
 from app.services.clone import clone_repo
 from app.services.scan_errors import (
-    PARTIAL_MESSAGE, InvalidSbom, SyftError, is_timeout, safe_failure,
+    PARTIAL_MESSAGE,
+    InvalidSbom,
+    SyftError,
+    is_timeout,
+    safe_failure,
 )
 from app.services.scan_logging import scan_context, stage
-from app.services.workspace import clean_stale_workspaces, remove_workspace, workspace
 from app.services.scan_persistence import (
     fail_scan,
     persist_scan_results,
     start_scan,
     update_scan_status,
 )
+from app.services.workspace import clean_stale_workspaces, remove_workspace, workspace
 
 logger = logging.getLogger(__name__)
 
@@ -242,7 +246,7 @@ def _scan_repository(self, scan_id, repo_url, upload_dir):
             "error_message": PARTIAL_MESSAGE if partial else None,
         }
 
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         failure = safe_failure(exc)
         logger.error("Scan failed: %s (%s)", failure, type(exc).__name__)
 
@@ -252,7 +256,7 @@ def _scan_repository(self, scan_id, repo_url, upload_dir):
                     scan_uuid,
                     str(failure),
                 )
-            except Exception:
+            except Exception: #noqa: BLE001
                 logger.error("Could not persist scan failure.")
 
         raise failure from None

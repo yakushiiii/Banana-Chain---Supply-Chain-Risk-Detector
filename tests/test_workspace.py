@@ -22,10 +22,9 @@ def test_success_and_readonly_cleanup():
 
 
 def test_exception_cleanup():
-    with pytest.raises(RuntimeError):
-        with workspace(uuid4()) as path:
-            (path / "file").touch()
-            raise RuntimeError("forced failure")
+    with pytest.raises(RuntimeError), workspace(uuid4()) as path:
+        (path / "file").touch()
+        raise RuntimeError("forced failure")
     assert not path.exists()
 
 

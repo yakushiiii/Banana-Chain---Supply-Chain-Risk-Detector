@@ -130,7 +130,7 @@ def test_us_80_t_1_scan_status_maps_failure_to_failed(monkeypatch):
 
 
 def test_worker_timeout_message_is_visible(monkeypatch):
-    from app.services.scan_errors import ScanTimeout, TIMEOUT_MESSAGE
+    from app.services.scan_errors import TIMEOUT_MESSAGE, ScanTimeout
     failure = Mock()
     failure.state = "FAILURE"
     failure.info = ScanTimeout(TIMEOUT_MESSAGE)

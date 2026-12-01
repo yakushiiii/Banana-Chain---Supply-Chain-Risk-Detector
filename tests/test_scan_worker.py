@@ -1,13 +1,12 @@
 from uuid import uuid4
 
-from billiard.exceptions import SoftTimeLimitExceeded
-from app.services.scan_errors import ScanTimeout, SafeScanFailure, TIMEOUT_MESSAGE
-from app.services.workspace import workspace_root
-
 import pytest
+from billiard.exceptions import SoftTimeLimitExceeded
 from sqlalchemy.orm import Session
 
 from app.services import scan_persistence
+from app.services.scan_errors import TIMEOUT_MESSAGE, SafeScanFailure, ScanTimeout
+from app.services.workspace import workspace_root
 from app.workers import celery_app as worker
 from models import Project, Scan
 

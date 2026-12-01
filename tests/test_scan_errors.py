@@ -8,7 +8,12 @@ from billiard.exceptions import SoftTimeLimitExceeded
 from app.pipeline.ingest.url import InvalidRepoUrl
 from app.services.clone import CloneError
 from app.services.scan_errors import (
-    InvalidSbom, ScanTimeout, SyftError, TIMEOUT_MESSAGE, public_failure_message, safe_failure,
+    TIMEOUT_MESSAGE,
+    InvalidSbom,
+    ScanTimeout,
+    SyftError,
+    public_failure_message,
+    safe_failure,
 )
 from app.services.scan_logging import ScanFormatter, redact, scan_context, stage
 
@@ -43,9 +48,8 @@ def test_structured_log_contains_context_and_stage_duration():
     logger.addHandler(handler)
     scan_id = str(uuid4())
     try:
-        with scan_context(scan_id):
-            with stage(logger, "matching"):
-                logger.info("token=abc123")
+        with scan_context(scan_id), stage(logger, "matching"):
+            logger.info("token=abc123")
         records = [json.loads(line) for line in stream.getvalue().splitlines()]
         assert all(record["scan_id"] == scan_id for record in records)
         assert "abc123" not in stream.getvalue()
