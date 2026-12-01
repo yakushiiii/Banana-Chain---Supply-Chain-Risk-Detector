@@ -1,10 +1,15 @@
-import re, pkgconfig
+import re
+from pathlib import Path
+
+from app.schemas import Component, ComponentProperty, Confidence
 
 ASSIGN = re.compile(r"^\s*([A-Za-z0-9_.]+)\s*(\+=|::=|:=|\?=|=)\s*(.*)$")
 VAR_REF = re.compile(r"\$\(([A-Za-z0-9_.]+)\)|\$\{([A-Za-z0-9_.]+)\}")
 PKG_CONFIG = re.compile(r"pkg-config\s+([^)`]*)")
-EXTENSIONS = [".a", ".so", ".so.1.2", ".dylib"]
-COMPILERS = {"gcc", "g++", "cc", "c++", "clang", "clang++", "ld"}
+COMPILERS = ["gcc", "g++", "cc", "c++", "clang", "clang++", "ld"]
+SYSTEM_LIBS = ["c", "m", "pthread", "dl", "rt", "stdc++", "gcc"]
+VENDOR_DIRS = ["third_party", "vendor", "deps", "external", "extern", "3rdparty"]
+GENERIC_DIRS = ["include", "inc", "src", "lib", "local", "usr", "opt", "homebrew", "x86_64-linux-gnu", "aarch64-linux-gnu"]
 
 def clean_lines(text):
     text_lines = text.splitlines()
@@ -42,9 +47,8 @@ def collect_variables(lines):
             variables[m.group(1)] = expand(m.group(3), variables)
         elif m.group(2) == "+=":
             variables[m.group(1)] = (variables.get(m.group(1), "") + " " + m.group(3)).strip()
-        elif m.group(2) == "?=":
-            if m.group(1) not in variables:
-                variables[m.group(1)] = m.group(3)
+        elif m.group(2) == "?=" and m.group(1) not in variables:
+            variables[m.group(1)] = m.group(3)
     return variables
 
 def expand(text, variables):
@@ -74,8 +78,7 @@ def find_pkg_configs(expanded_lines):
     return pkgs
 
 def lib_name_from_file(filename):
-    if filename.startswith("lib"):
-        filename = filename[3:]
+    filename = filename.removeprefix("lib")
     for ext in (".so", ".a", ".dylib"):
         filename = filename.split(ext)[0]
     return filename
@@ -115,3 +118,78 @@ def find_flags(lines):
                 include_paths.append((index, path))
 
     return libraries, include_paths
+
+# this is an educated guess as to which ones are external. there is not way to know completely for sure
+def is_external(path):
+    if path.startswith("/"):
+        return True
+
+    parts = Path(path).parts
+    return any(part in VENDOR_DIRS for part in parts) or ".." in parts
+
+def name_from_path(path):
+    parts = Path(path).parts
+    for part in reversed(parts):
+        if (
+            part not in GENERIC_DIRS
+            and part not in VENDOR_DIRS
+            and part not in ("/", ".", "..")
+            and not part[0].isdigit()
+        ):
+            return part
+    return None
+
+def add_finding(components, name, location, evidence, system=False):
+    if name in components:
+        existing = components[name]
+        if location not in existing.locations:
+            existing.locations.append(location)
+        if not any(p.name == "evidence" and p.value == evidence for p in existing.properties):
+            existing.properties.append(ComponentProperty(name="evidence", value=evidence))
+    else:
+        components[name] = Component(name=name, type="library", locations=[location], source="makefile", confidence=Confidence.INFERRED, properties=[ComponentProperty(name="evidence", value=evidence)])
+
+    if system:
+        component = components[name]
+        if not any(p.name == "system" for p in component.properties):
+            component.properties.append(ComponentProperty(name="system", value="true"))
+
+def add_makefile_findings(components, makefile_path, libraries, include_paths, packages):
+    for index, name in libraries:
+        add_finding(components, name, f"{makefile_path}:{index}", "link-flag", system=name in SYSTEM_LIBS)
+
+    for index, package in packages:
+        add_finding(components, package, f"{makefile_path}:{index}", "pkg-config")
+
+    for index, path in include_paths:
+        if not is_external(path):
+            continue
+
+        name = name_from_path(path)
+        if name is None:
+            continue
+        add_finding(components, name, f"{makefile_path}:{index}", "include-path")
+
+def parse_makefiles(workspace_path, detection):
+    components = {}
+    for item in detection.detected:
+        if item.build_system != "make":
+            continue
+
+        full_path = Path(workspace_path) / item.markerfile_path
+        if full_path.is_symlink():
+            continue
+
+        try:
+            if full_path.stat().st_size > 5_000_000:
+                continue
+            text = full_path.read_text(errors="replace")
+        except OSError:
+            continue
+
+        lines = expanded_lines(text)
+        libraries, include_paths = find_flags(lines)
+        packages = find_pkg_configs(lines)
+        add_makefile_findings(components, item.markerfile_path, libraries, include_paths, packages)
+    
+    return list(components.values())
