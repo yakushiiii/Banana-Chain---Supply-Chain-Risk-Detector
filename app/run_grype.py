@@ -47,6 +47,8 @@ def scan_sbom(sbom: dict, timeout: int = 300) -> list[dict]:
         report = json.loads(result.stdout)
     except json.JSONDecodeError as e:
         raise GrypeError("grype did not return valid JSON") from e
+    if not isinstance(report, dict) or not isinstance(report.get("matches"), list):
+        raise GrypeError("grype returned an invalid report")
     return parse_report(report)
 
 
@@ -59,6 +61,7 @@ def parse_report(report: dict) -> list[dict]:
         fix = vuln.get("fix") or {}
         findings.append({
             "purl": artifact.get("purl"),
+            "cpes": artifact.get("cpes") or [],
             "name": artifact.get("name"),
             "version": artifact.get("version"),
             "vuln_id": vuln.get("id"),
@@ -82,13 +85,17 @@ def _severity_rank(severity: str) -> int:
 
 
 def _best_cvss(entries: list | None) -> float | None:
-    """Highest base score Grype listed, or None if it had none."""
-    scores = [
-        e["metrics"]["baseScore"]
-        for e in entries or []
-        if isinstance(e.get("metrics"), dict) and "baseScore" in e["metrics"]
-    ]
-    return max(scores) if scores else None
+    """Prefer numeric CVSS 3.x, then 4.x; use the highest within a version family."""
+    by_version = {"3": [], "4": []}
+    for entry in entries or []:
+        version = str(entry.get("version", "")).split(".")[0]
+        metrics = entry.get("metrics") or {}
+        score = metrics.get("baseScore")
+        if (version in by_version and isinstance(score, (int, float))
+                and not isinstance(score, bool) and 0 <= score <= 10):
+            by_version[version].append(score)
+    return max(by_version["3"] or by_version["4"], default=None)
+
 
 
 def format_findings(findings: list[dict]) -> str:

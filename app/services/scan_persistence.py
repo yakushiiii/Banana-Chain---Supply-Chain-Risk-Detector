@@ -5,10 +5,13 @@ from functools import lru_cache
 from uuid import UUID
 
 from sqlalchemy import create_engine
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.services.assessment import unique_components
 from app.services.sbom_persistence import bulk_insert_components
-from models import Sbom, Scan
+from app.services.scan_errors import PARTIAL_MESSAGE
+from models import ComponentVulnerability, Sbom, Scan, ScanFinding, Vulnerability
 from settings import settings
 
 
@@ -64,6 +67,8 @@ def persist_scan_results(
     commit_sha: str | None = None,
     *,
     partial: bool = False,
+    finalize: bool = True,
+    component_ids: list[UUID] | None = None,
 ) -> int:
     """Persist an SBOM and its components atomically using bulk inserts."""
 
@@ -86,30 +91,21 @@ def persist_scan_results(
         session.add(saved_sbom)
         session.flush()
 
-        seen_purls = set()
         rows = []
-
-        for item in sbom.get("components", []):
-            purl = item.get("purl") or None
-
-            if purl:
-                if purl in seen_purls:
-                    continue
-
-                seen_purls.add(purl)
-
-            rows.append(
-                {
-                    "sbom_id": saved_sbom.id,
-                    "name": item["name"],
-                    "version": item.get("version"),
-                    "purl": purl,
-                    "type": item["type"],
-                    "licenses": item.get("licenses"),
-                    "properties": item.get("properties"),
-                    "assessment_status": "not_assessed",
-                }
-            )
+        for i, item in enumerate(unique_components(sbom)):
+            row = {
+                "sbom_id": saved_sbom.id,
+                "name": item["name"],
+                "version": item.get("version"),
+                "purl": item.get("purl") or None,
+                "type": item["type"],
+                "licenses": item.get("licenses"),
+                "properties": item.get("properties"),
+                "assessment_status": "not_assessed",
+            }
+            if component_ids is not None:
+                row["id"] = component_ids[i]
+            rows.append(row)
 
         component_count = bulk_insert_components(
             session,
@@ -117,13 +113,10 @@ def persist_scan_results(
         )
 
         scan.commit_sha = commit_sha
-        scan.status = "partial" if partial else "completed"
-        scan.finished_at = datetime.now(UTC)
-        scan.error_message = (
-            "Vulnerability assessment was incomplete."
-            if partial
-            else None
-        )
+        if finalize:
+            scan.status = "partial" if partial else "completed"
+            scan.finished_at = datetime.now(UTC)
+            scan.error_message = PARTIAL_MESSAGE if partial else None
 
         session.commit()
 
@@ -146,4 +139,54 @@ def fail_scan(
         scan.error_message = message
         scan.finished_at = datetime.now(UTC)
 
+        session.commit()
+
+
+def persist_assessment(scan_id, component_ids, rows, associations, file_findings, summary, *, partial):
+    """Commit the assessment and final status atomically after workspace cleanup."""
+    with Session(get_engine()) as session:
+        scan = session.get(Scan, scan_id, with_for_update=True)
+        if scan is None or scan.sbom is None or scan.status != "scoring":
+            raise ValueError("Scan is not ready for assessment persistence.")
+        components = {component.id: component for component in scan.sbom.components}
+        if set(components) != set(component_ids) or not len(rows) == len(associations) == len(component_ids):
+            raise ValueError("Assessment does not match persisted SBOM components.")
+
+        # Advisory metadata is global. Package-specific fix versions stay on
+        # associations (or in the original Grype result), not the global cache.
+        advisories = {}
+        for matches in associations:
+            for finding in matches:
+                key = finding["vuln_id"]
+                current = advisories.get(key)
+                if current is None or (finding["cvss"] if finding["cvss"] is not None else -1) > (current["cvss"] if current["cvss"] is not None else -1):
+                    advisories[key] = finding
+        # Consistent lock ordering for concurrent scans.
+        for key, finding in sorted(advisories.items()):
+            values = {
+                "osv_id": key, "aliases": finding.get("aliases") or [],
+                "cvss_score": finding["cvss"], "severity_band": finding["severity_band"],
+                "cached_at": datetime.now(UTC),
+            }
+            statement = insert(Vulnerability).values(**values)
+            session.execute(statement.on_conflict_do_update(
+                index_elements=[Vulnerability.osv_id],
+                set_={k: v for k, v in values.items() if k != "osv_id"},
+            ))
+        for component_id, row, matches in zip(component_ids, rows, associations, strict=True):
+            component = components[component_id]
+            for field in ("risk_score", "risk_band", "assessment_status", "assessment_reason"):
+                setattr(component, field, row[field])
+            for finding in matches:
+                versions = finding.get("fixed_in") or []
+                session.add(ComponentVulnerability(
+                    component_id=component_id, osv_id=finding["vuln_id"],
+                    fixed_version=versions[0] if len(versions) == 1 else None,
+                ))
+        for finding in file_findings:
+            session.add(ScanFinding(scan_id=scan_id, **finding.model_dump()))
+        scan.summary = summary.model_dump(mode="json")
+        scan.status = "partial" if partial else "completed"
+        scan.error_message = PARTIAL_MESSAGE if partial else None
+        scan.finished_at = datetime.now(UTC)
         session.commit()

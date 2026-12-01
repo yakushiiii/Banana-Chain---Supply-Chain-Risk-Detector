@@ -166,4 +166,5 @@ def get_scan(
         created_at=scan.created_at,
         completed_at=scan.finished_at if value in {"completed", "succeeded"} else None,
         error_message=scan.error_message,
+        summary=scan.summary,
     )

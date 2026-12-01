@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from celery import Celery
 
@@ -15,7 +15,14 @@ from app import run_grype, run_syft
 from app.pipeline.ingest.url import (
     validate_and_normalize_github_url,
 )
-from app.schemas import ScanContext
+from app.schemas import Finding, ScanContext
+from app.services.assessment import (
+    assess_components,
+    check_files,
+    normalize_severity,
+    scan_summary,
+    unique_components,
+)
 from app.services.build_detect import detect_build
 from app.services.clone import clone_repo
 from app.services.scan_errors import (
@@ -28,6 +35,7 @@ from app.services.scan_errors import (
 from app.services.scan_logging import scan_context, stage
 from app.services.scan_persistence import (
     fail_scan,
+    persist_assessment,
     persist_scan_results,
     start_scan,
     update_scan_status,
@@ -205,25 +213,45 @@ def _scan_repository(self, scan_id, repo_url, upload_dir):
                 ):
                     raise InvalidSbom()
 
-            progress("analyzing", "matching")
+            component_ids = [uuid4() for _ in unique_components(sbom)]
+            progress("saving SBOM", "persisting")
+            with stage(logger, "persisting SBOM"):
+                if database_started:
+                    persist_scan_results(scan_uuid, sbom, commit_sha, finalize=False,
+                                         component_ids=component_ids)
 
+            progress("checking files", "checking_files")
+            with stage(logger, "checking files"):
+                file_findings = check_files(ctx.workspace_path)
+
+            progress("analyzing", "matching")
             partial = False
-            try:
-                with stage(logger, "matching"):
-                    findings = run_grype.scan_sbom(sbom)
-            except run_grype.GrypeError as exc:
-                if is_timeout(exc):
-                    raise
-                partial = True
-                findings = []
-                logger.warning("Vulnerability assessment incomplete")
+            findings = []
+            with stage(logger, "matching"):
+                # A single bounded retry of a non-timeout scanner failure.
+                for attempt in range(2):
+                    try:
+                        findings = run_grype.scan_sbom(sbom)
+                        break
+                    except run_grype.GrypeError as exc:
+                        if is_timeout(exc):
+                            raise
+                        if attempt == 1:
+                            partial = True
+                            logger.warning("Vulnerability assessment incomplete")
 
             progress("scoring", "scoring")
             with stage(logger, "scoring"):
-                rows = run_grype.rows_from_findings(sbom, findings)
-                if partial:
-                    for row in rows:
-                        row.update(vuln_count=None, severity="Not checked", rank=-2)
+                rows, associations, unmatched = assess_components(sbom, findings, partial=partial)
+                if unmatched:
+                    file_findings.append(Finding(
+                        kind="unmapped_vulnerability", severity="unknown",
+                        message="Some Grype matches could not be mapped to SBOM components.",
+                    ))
+                summary = scan_summary(scan_uuid, rows, associations, file_findings)
+                for finding in findings:
+                    score, band, estimated = normalize_severity(finding)
+                    finding.update(normalized_cvss=score, severity_band=band, cvss_estimated=estimated)
 
         # Finish workspace cleanup before marking the scan terminal.
         if upload_path is not None:
@@ -231,9 +259,9 @@ def _scan_repository(self, scan_id, repo_url, upload_dir):
             upload_path = None
 
         if database_started:
-            progress("saving results", "persisting")
-            with stage(logger, "persisting"):
-                persist_scan_results(scan_uuid, sbom, commit_sha, partial=partial)
+            with stage(logger, "persisting assessment"):
+                persist_assessment(scan_uuid, component_ids, rows, associations, file_findings,
+                                   summary, partial=partial)
 
         return {
             "scan_id": scan_id,
@@ -241,6 +269,8 @@ def _scan_repository(self, scan_id, repo_url, upload_dir):
             "vulns_ok": not partial,
             "components": rows,
             "findings": findings,
+            "scan_findings": [finding.model_dump(mode="json") for finding in file_findings],
+            "summary": summary.model_dump(mode="json"),
             "sbom": sbom,
             "status": "partial" if partial else "completed",
             "error_message": PARTIAL_MESSAGE if partial else None,
