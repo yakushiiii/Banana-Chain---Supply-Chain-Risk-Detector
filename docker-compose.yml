@@ -13,9 +13,12 @@ x-backend: &backend
     CELERY_BROKER_URL: redis://redis:6379/0
     CELERY_RESULT_BACKEND: redis://redis:6379/1
     REDIS_URL: redis://redis:6379/0
+    SCAN_WORKSPACE_ROOT: /tmp/banana-chain-workspaces
+    SCAN_WORKSPACE_MAX_AGE: ${SCAN_WORKSPACE_MAX_AGE:-3600}
   volumes:
     - .:/app
     - scan-uploads:/tmp/banana-chain-scans
+    - scan-workspaces:/tmp/banana-chain-workspaces
 
 services:
   postgres:
@@ -79,6 +82,17 @@ services:
       redis:
         condition: service_healthy
 
+  celery_beat:
+    <<: *backend
+    command: >
+      celery -A app.workers.celery_app.celery_app
+      beat --loglevel=info --schedule=/tmp/celerybeat-schedule
+    depends_on:
+      redis:
+        condition: service_healthy
+      celery_worker:
+        condition: service_started
+
   frontend:
     image: node:24
     working_dir: /app
@@ -96,3 +110,4 @@ services:
 volumes:
   postgres-data:
   scan-uploads:
+  scan-workspaces:

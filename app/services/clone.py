@@ -5,6 +5,7 @@ import signal
 import subprocess
 
 import requests
+from billiard.exceptions import SoftTimeLimitExceeded
 
 MAX_MB = 500
 GITHUB_URL = re.compile(r"https://github[.]com/([A-Za-z0-9-]+)[/]([A-Za-z0-9-._]+?)(?:[.]git)?/?")
@@ -72,7 +73,7 @@ def clone_repo(ctx, max_mb=MAX_MB, timeout=TIMEOUT, token=None):
     try:
         proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
         _, stderr = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired as e:
+    except (subprocess.TimeoutExpired, SoftTimeLimitExceeded) as e:
         if os.name == "nt":
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False)
         else:
@@ -83,6 +84,8 @@ def clone_repo(ctx, max_mb=MAX_MB, timeout=TIMEOUT, token=None):
         proc.communicate()
 
         shutil.rmtree(dest, ignore_errors=True)
+        if isinstance(e, SoftTimeLimitExceeded):
+            raise
         raise CloneError(f"Clone timed out after {timeout}s", 504) from e
 
     if proc.returncode != 0:
