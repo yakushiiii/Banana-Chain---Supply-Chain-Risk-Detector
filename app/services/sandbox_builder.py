@@ -6,6 +6,7 @@ import uuid
 from pathlib import Path
 
 from pydantic import BaseModel, Field
+
 from app.services.build_deps import (
     IN_CONTAINER_CAPTURE_CMD,
     CapturedBuildDeps,
