@@ -24,8 +24,9 @@ from app.services.assessment import (
     scan_summary,
     unique_components,
 )
+from app.services.build_deps import normalize_build_deps
 from app.services.build_detect import detect_build
-from app.services.build_runner import run_build
+from app.services.build_runner import BuildLimits, run_build
 from app.services.clone import CloneError, clone_repo
 from app.services.scan_errors import (
     PARTIAL_MESSAGE,
@@ -43,8 +44,6 @@ from app.services.scan_persistence import (
     update_scan_status,
 )
 from app.services.workspace import clean_stale_workspaces, remove_workspace, workspace
-from app.services.build_deps import normalize_build_deps
-from app.services.build_runner import BuildLimits, run_build
 
 logger = logging.getLogger(__name__)
 
@@ -285,7 +284,7 @@ def _scan_repository(self, scan_id, repo_url, upload_dir, capture_build_deps, bu
                                         or "Sandboxed C/C++ build failed; showing static SBOM only.",
                                     )
                                 )
-                        except Exception:  # noqa: BLE001 - sandbox failure must not abort static SBOM
+                        except Exception:
                             logger.warning("Sandboxed build failed unexpectedly", exc_info=True)   
                             sandbox_findings.append(
                                 Finding(
