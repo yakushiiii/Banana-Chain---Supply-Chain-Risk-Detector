@@ -4,6 +4,7 @@ import os
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from app.run_grype import remediation
 from app.schemas.vulnerability import Finding, ScanSummary
 
 ESTIMATES = {"low": 3.0, "medium": 5.5, "moderate": 5.5, "high": 8.0, "critical": 9.5}
@@ -100,7 +101,8 @@ def assess_components(sbom, findings, *, partial=False):
             unmatched = True
             continue
         score, band, estimated = normalize_severity(finding)
-        normalized = {**finding, "cvss": score, "severity_band": band, "estimated": estimated}
+        normalized = {**finding, **remediation(finding), "cvss": score, "severity_band": band, "estimated": estimated,
+                      "normalized_cvss": score, "cvss_estimated": estimated}
         for i in ids:
             old = matches[i].get(advisory_id)
             if old is None or (score if score is not None else -1) > (old["cvss"] if old["cvss"] is not None else -1):
@@ -136,6 +138,7 @@ def assess_components(sbom, findings, *, partial=False):
             "assessment_status": "assessed" if assessed else "not_assessed",
             "assessment_reason": reason,
             "risk_score_estimated": any(f["estimated"] for f in matched) if assessed else False,
+            "vulnerabilities": matched if assessed else [],
         })
         associations.append(matched if assessed else [])
     return rows, associations, unmatched

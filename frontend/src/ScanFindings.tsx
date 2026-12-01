@@ -1,5 +1,6 @@
 import type { ScanResult } from './api/scan'
 import { isPartial, scoreLabel } from './scanPresentation'
+import VulnerabilityDetails from './VulnerabilityDetails'
 
 export default function ScanFindings({ result }: { result: ScanResult }) {
   const findings = result.findings ?? []
@@ -23,7 +24,12 @@ export default function ScanFindings({ result }: { result: ScanResult }) {
                   <td className="p-2" title={f.purl ?? ''}>{f.name ?? 'Unknown'} {f.version ?? ''}</td>
                   <td className="p-2 capitalize">{f.severity_band ?? f.severity}</td>
                   <td className="p-2">{scoreLabel(f.normalized_cvss === undefined ? f.cvss : f.normalized_cvss, f.cvss_estimated)}</td>
-                  <td className="p-2">{f.fixed_in?.length ? f.fixed_in.join(', ') : f.fix_state ?? 'Not reported'}</td>
+                  <td className="p-2">
+                    <details>
+                      <summary className="cursor-pointer font-medium text-indigo-700">{f.recommended_upgrade ? `Upgrade candidate: ${f.recommended_upgrade}` : 'View remediation'}</summary>
+                      <VulnerabilityDetails finding={f} />
+                    </details>
+                  </td>
                 </tr>)}
               </tbody>
             </table>
