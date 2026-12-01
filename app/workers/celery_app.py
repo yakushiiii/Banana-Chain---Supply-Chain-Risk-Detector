@@ -25,6 +25,7 @@ from app.services.assessment import (
     unique_components,
 )
 from app.services.build_detect import detect_build
+from app.services.build_runner import run_build
 from app.services.clone import CloneError, clone_repo
 from app.services.scan_errors import (
     PARTIAL_MESSAGE,
@@ -43,7 +44,7 @@ from app.services.scan_persistence import (
 )
 from app.services.workspace import clean_stale_workspaces, remove_workspace, workspace
 from app.services.build_deps import normalize_build_deps
-from app.services.sandbox_builder import BuildLimits, run_sandboxed_build
+from app.services.build_runner import BuildLimits, run_build
 
 logger = logging.getLogger(__name__)
 
@@ -268,12 +269,14 @@ def _scan_repository(self, scan_id, repo_url, upload_dir, capture_build_deps, bu
                     with stage(logger, "sandboxed build"):
                         try:
                             limits = BuildLimits(**build_limits) if build_limits else None
-                            build_res = run_sandboxed_build(ctx.workspace_path, limits=limits)
-                            if build_res.succeeded and build_res.captured_deps:
-                                captured = normalize_build_deps(build_res.captured_deps)
-                                tsv = ctx.workspace_path / ".banana-linked-libs.tsv"
+                            build_res, captured_deps = run_build(ctx.workspace_path, ctx.build_system, limits=limits)
+                            logger.info("Sandboxed build status=%s (detection=%s)", build_res.status, ctx.build_system)
+                            if build_res.status == "success" and captured_deps:
+                                captured = normalize_build_deps(captured_deps)
+                                logger.info("Sandboxed build captured %d components: %s", len(captured), [c.name for c in captured])
                                 _merge_components_into_sbom(sbom, captured)
-                            else:
+                            elif build_res.status not in {"skipped"}:
+                                logger.warning("Sandboxed build %s (code=%s): %s", build_res.status, build_res.exit_code, (build_res.log_tail or "")[-500:])
                                 sandbox_findings.append(
                                     Finding(
                                         kind="sandbox_build",
@@ -283,6 +286,7 @@ def _scan_repository(self, scan_id, repo_url, upload_dir, capture_build_deps, bu
                                     )
                                 )
                         except Exception:  # noqa: BLE001 - sandbox failure must not abort static SBOM
+                            logger.warning("Sandboxed build failed unexpectedly", exc_info=True)   
                             sandbox_findings.append(
                                 Finding(
                                     kind="sandbox_build",

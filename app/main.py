@@ -32,7 +32,7 @@ from app.services.clone import CloneError, clone_repo
 from app.services.scan_errors import public_failure_message
 from app.services.scan_logging import redact
 from app.workers.celery_app import celery_app, scan_repository
-from app.services.sandbox_builder import BuildLimits
+from app.services.build_runner import BuildLimits
 
 app = FastAPI(title="Banana Chain: Supply Chain Risk Detector")
 app.include_router(scans_router)

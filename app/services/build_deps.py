@@ -33,8 +33,8 @@ next_queue=$(mktemp)
 seen_names=$(mktemp)
 ldconfig -p > "$ldcache" 2>/dev/null
 
-# Seed queue with direct NEEDED libraries from compiled binaries in /workspace
-find /workspace -maxdepth 5 -type f \( -executable -o -name '*.so*' \) 2>/dev/null | while IFS= read -r bin; do
+# Seed queue with direct NEEDED libraries from compiled binaries in /src
+find /src -maxdepth 5 -type f \( -executable -o -name '*.so*' \) 2>/dev/null | while IFS= read -r bin; do
   readelf -d "$bin" 2>/dev/null | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'
 done | sort -u > "$queue"
 
@@ -210,12 +210,3 @@ def normalize_build_deps(deps: CapturedBuildDeps) -> list[Component]:
         )
 
     return components
-
-def _is_external_include(path: str) -> bool:
-    if path == "/workspace" or path.startswith("/workspace/"):
-        return False
-    return (
-        path.startswith("/")
-        or ".." in Path(path).parts
-        or any(v in path for v in ("third_party", "vendor", "deps", "external"))
-    )
