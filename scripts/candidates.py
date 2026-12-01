@@ -8,7 +8,7 @@ CANDIDATES = {
     "curl":          ([("haxx", "libcurl"), ("haxx", "curl")], ["curl", "libcurl", "curl::libcurl"]),
     "boost":         ([("boost", "boost")], ["boost", "boost_system", "boost_filesystem", "boost_thread", "boost_program_options",
                                              "boost_regex", "boost_date_time", "boost_chrono", "boost_iostreams", "boost_serialization"]),
-    "abseil":        ([("abseil", "abseil-cpp")], ["abseil", "abseil-cpp", "absl", "absl_base", "absl_strings"]),
+    "abseil":        ([("abseil", "common_libraries")], ["abseil", "abseil-cpp", "absl", "absl_base", "absl_strings"]),
     "glib":          ([("gnome", "glib")], ["glib", "glib-2.0", "gobject-2.0", "gio-2.0", "gmodule-2.0", "gthread-2.0"]),
     "gtk":           ([("gnome", "gtk")], ["gtk", "gtk+-3.0", "gtk-3", "gtk4", "gdk-3"]),
     "sqlite":        ([("sqlite", "sqlite")], ["sqlite", "sqlite3", "sqlite::sqlite3"]),
@@ -24,7 +24,7 @@ CANDIDATES = {
     "cjson":         ([("davegamble", "cjson"), ("cjson_project", "cjson")], ["cjson", "libcjson"]),
     "yaml-cpp":      ([("yaml-cpp_project", "yaml-cpp")], ["yaml-cpp"]),
     "libyaml":       ([("pyyaml", "libyaml")], ["libyaml", "yaml", "yaml-0.1"]),
-    "pugixml":       ([("pugixml", "pugixml")], ["pugixml"]),
+    "pugixml":       ([("pugixml_project", "pugixml")], ["pugixml"]),
     "rapidjson":     ([("tencent", "rapidjson")], ["rapidjson"]),
     "tinyxml2":      ([("tinyxml2_project", "tinyxml2")], ["tinyxml2"]),
     "jansson":       ([("jansson_project", "jansson")], ["jansson"]),
@@ -61,7 +61,7 @@ CANDIDATES = {
     "libvorbis":     ([("xiph.org", "libvorbis")], ["libvorbis", "vorbis", "vorbisenc", "vorbisfile"]),
     "libogg":        ([("xiph.org", "libogg")], ["libogg", "ogg"]),
     "flac":          ([("flac_project", "flac")], ["flac", "flac++", "libflac"]),
-    "portaudio":     ([("portaudio", "portaudio")], ["portaudio", "portaudio-2.0"]),
+    "portaudio":     ([("portaudio_project", "portaudio")], ["portaudio", "portaudio-2.0"]),
     "openal":        ([("openal-soft_project", "openal-soft")], ["openal", "openal-soft"]),
     "libusb":        ([("libusb", "libusb")], ["libusb", "usb-1.0", "libusb-1.0"]),
 
@@ -103,7 +103,7 @@ CANDIDATES = {
     "libssh":        ([("libssh", "libssh")], ["libssh", "ssh"]),
     "libpcap":       ([("tcpdump", "libpcap")], ["libpcap", "pcap"]),
     "c-ares":        ([("c-ares_project", "c-ares")], ["c-ares", "cares", "libcares"]),
-    "libgit2":       ([("libgit2_project", "libgit2")], ["libgit2", "git2"]),
+    "libgit2":       ([("libgit2", "libgit2")], ["libgit2", "git2"]),
 
     # ---------- databases, messaging & scripting ----------
     "hiredis":       ([("redis", "hiredis")], ["hiredis", "hiredis_ssl"]),
