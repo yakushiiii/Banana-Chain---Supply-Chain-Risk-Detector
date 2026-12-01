@@ -1,4 +1,19 @@
 {
+  "abseil": {
+    "aliases": [
+      "abseil",
+      "abseil-cpp",
+      "absl",
+      "absl_base",
+      "absl_strings"
+    ],
+    "cpes": [
+      {
+        "product": "common_libraries",
+        "vendor": "abseil"
+      }
+    ]
+  },
   "boost": {
     "aliases": [
       "boost",
@@ -448,6 +463,18 @@
       }
     ]
   },
+  "libgit2": {
+    "aliases": [
+      "libgit2",
+      "git2"
+    ],
+    "cpes": [
+      {
+        "product": "libgit2",
+        "vendor": "libgit2"
+      }
+    ]
+  },
   "libjpeg-turbo": {
     "aliases": [
       "libjpeg-turbo",
@@ -857,6 +884,18 @@
       }
     ]
   },
+  "portaudio": {
+    "aliases": [
+      "portaudio",
+      "portaudio-2.0"
+    ],
+    "cpes": [
+      {
+        "product": "portaudio",
+        "vendor": "portaudio_project"
+      }
+    ]
+  },
   "protobuf": {
     "aliases": [
       "protobuf",
@@ -868,6 +907,17 @@
       {
         "product": "protobuf",
         "vendor": "google"
+      }
+    ]
+  },
+  "pugixml": {
+    "aliases": [
+      "pugixml"
+    ],
+    "cpes": [
+      {
+        "product": "pugixml",
+        "vendor": "pugixml_project"
       }
     ]
   },
