@@ -6,7 +6,7 @@ Banana Chain is a supply chain risk detector. You give it a public GitHub repo o
 
 ## Pipeline overview
 
-![Pipeline diagram showing upload, Syft scan, and results table](docs/images/pipeline-overview.png)
+![Pipeline diagram showing upload, Syft scan, and results table](docs/images/banana-chain-architecture.png)
 
 1. **Dashboard/Results:** users submit a repo or upload files and inspect findings.
 2. **Backend API:** FastAPI receives scan requests and serves results and history.
