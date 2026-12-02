@@ -8,6 +8,7 @@ import {
 } from "./api/scan";
 import ResultsTable from "./ResultsTable";
 import SecuritySummary from "./SecuritySummary";
+import ReportSummary from "./ReportSummary";
 import ScanFindings from "./ScanFindings";
 import {
   initialComponentView,
@@ -33,6 +34,7 @@ function ScanComponents({ result }: { result: ScanResult }) {
   );
   return (
     <>
+      <ReportSummary key={result.scan_id ?? "live-summary"} result={result} live />
       <SecuritySummary
         components={result.components}
         vulnsOk={vulnsOk}
@@ -255,7 +257,15 @@ export default function App() {
         </nav>
 
         {route.page === "history" ? (
-          <HistoryPage />
+          <HistoryPage onDeleted={(id) => {
+            if (result?.scan_id !== id) return;
+            setResult(null);
+            setScannedTarget(null);
+            setScanStatus(null);
+            setScanPhase(null);
+            setTaskId(null);
+            setScanError(null);
+          }} />
         ) : (
           <>
 

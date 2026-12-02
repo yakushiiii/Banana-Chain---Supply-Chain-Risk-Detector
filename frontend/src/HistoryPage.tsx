@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { canDeleteScan, confirmScanDeletion, withoutScan } from './api/deleteScan'
 import { ApiError, getScanResult, listScans, type ScanListItem } from './api/history'
 import { scanPosture } from './api/Posture'
 import PostureBadge from './api/PostureBadge'
@@ -6,6 +7,7 @@ import { downloadSbom, type ScanResult } from './api/scan'
 import ResultsTable from './ResultsTable'
 import ScanFindings from './ScanFindings'
 import SecuritySummary from './SecuritySummary'
+import ReportSummary from './ReportSummary'
 import {
   initialComponentView,
   isPartial,
@@ -22,10 +24,14 @@ function SelectedScanDetails({
   result,
   repoUrl,
   createdAt,
+  onDelete,
+  deleting,
 }: {
   result: ScanResult
   repoUrl: string
   createdAt: string | null
+  onDelete: () => void
+  deleting: boolean
 }) {
   const vulnsOk = !isPartial(result)
   const [view, setView] = useState(() =>
@@ -54,6 +60,7 @@ function SelectedScanDetails({
         >
           Download CycloneDX JSON
         </button>
+        <button type="button" disabled={deleting} onClick={onDelete} className="self-start rounded-md border border-red-300 px-3 py-2 text-sm text-red-700 hover:bg-red-50 disabled:opacity-50">Delete scan</button>
       </div>
 
       {isPartial(result) && (
@@ -66,6 +73,7 @@ function SelectedScanDetails({
         </p>
       )}
 
+      <ReportSummary result={result} />
       <SecuritySummary
         components={result.components}
         vulnsOk={vulnsOk}
@@ -88,13 +96,17 @@ function SelectedScanDetails({
   )
 }
 
-export default function HistoryPage() {
+export default function HistoryPage({ onDeleted }: { onDeleted?: (id: string) => void }) {
   const [scans, setScans] = useState<ScanListItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [openingId, setOpeningId] = useState<string | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const deletionLock = useRef(false)
   const [selected, setSelected] = useState<{
+    scanId: string
     result: ScanResult
     repoUrl: string
     createdAt: string | null
@@ -124,6 +136,7 @@ export default function HistoryPage() {
     try {
       const result = await getScanResult(scan.scan_id)
       setSelected({
+        scanId: scan.scan_id,
         result,
         repoUrl: scan.repo_url,
         createdAt: scan.created_at,
@@ -139,6 +152,23 @@ export default function HistoryPage() {
     }
   }
 
+  const handleDelete = async (id: string) => {
+    if (deletionLock.current || openingId !== null || loading) return
+    deletionLock.current = true
+    setDeleteError(null)
+    setDeletingId(id)
+    try {
+      if (!await confirmScanDeletion(id, message => window.confirm(message))) return
+      setScans(old => withoutScan(old, id))
+      setSelected(old => old?.scanId === id ? null : old)
+      onDeleted?.(id)
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Could not delete scan')
+    } finally {
+      deletionLock.current = false
+      setDeletingId(null)
+    }
+  }
   return (
     <div className="space-y-6">
       <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-xs space-y-4">
@@ -152,7 +182,7 @@ export default function HistoryPage() {
           <button
             type="button"
             onClick={() => load()}
-            disabled={loading}
+            disabled={loading || deletingId !== null || openingId !== null}
             className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
           >
             Refresh
@@ -192,7 +222,7 @@ export default function HistoryPage() {
             {scans.map((scan) => {
               const posture = scanPosture(scan)
               const isOpening = openingId === scan.scan_id
-              const isSelected = selected?.result.scan_id === scan.scan_id
+              const isSelected = selected?.scanId === scan.scan_id
               const canOpen = scan.status === 'completed' || scan.status === 'partial'
 
               return (
@@ -226,10 +256,15 @@ export default function HistoryPage() {
                     <button
                       type="button"
                       onClick={() => handleOpen(scan)}
-                      disabled={!canOpen || openingId !== null}
+                      disabled={!canOpen || openingId !== null || deletingId !== null}
                       className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {isOpening ? 'Loading…' : isSelected ? 'Reload' : 'View Scan'}
+                    </button>
+                    <button type="button" disabled={!canDeleteScan(scan.status) || deletingId !== null || openingId !== null || loading}
+                      onClick={() => handleDelete(scan.scan_id)} aria-label={`Delete scan of ${scan.repo_url}`}
+                      className="rounded-lg border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50">
+                      {deletingId === scan.scan_id ? 'Deleting…' : 'Delete'}
                     </button>
                   </div>
                 </li>
@@ -238,6 +273,7 @@ export default function HistoryPage() {
           </ul>
         )}
 
+        {deleteError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{deleteError}</p>}
         {openError && (
           <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
             {openError}
@@ -247,10 +283,12 @@ export default function HistoryPage() {
 
       {selected && (
         <SelectedScanDetails
-          key={selected.result.scan_id ?? selected.repoUrl}
+          key={selected.scanId}
           result={selected.result}
           repoUrl={selected.repoUrl}
           createdAt={selected.createdAt}
+          onDelete={() => handleDelete(selected.scanId)}
+          deleting={deletingId !== null || openingId !== null || loading}
         />
       )}
     </div>
