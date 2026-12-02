@@ -1,4 +1,5 @@
 import type { ComponentRow, ScanSummary } from './api/scan'
+import RiskVisualizations from './RiskVisualizations'
 import { scoreBand, scoreLabel, summarizeComponents } from './scanPresentation'
 
 type SecuritySummaryProps = {
@@ -87,6 +88,7 @@ export default function SecuritySummary({ components, vulnsOk, summary, selected
         </div>
         <p className="text-xs text-gray-500">Unknown severity is shown in the severity breakdown, not counted as a clean result.</p>
       </section>
+      <RiskVisualizations components={components} vulnsOk={vulnsOk} />
       {summary && <p className="text-xs text-gray-600">Matched vulnerability associations: {Object.values(summary.vulnerabilities_by_band).reduce((a, b) => a + b, 0)} · Scan findings: {summary.findings_count}</p>}
     </div>
   )
