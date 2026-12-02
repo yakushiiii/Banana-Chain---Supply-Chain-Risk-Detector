@@ -29,6 +29,8 @@ def _run_worker(tmp_path, *, capture_build_deps: bool, build_result=None, captur
     scan_id = str(uuid4())
     fake_task = SimpleNamespace(update_state=lambda **_: None)
     detection = SimpleNamespace(has_c_cpp_sources=True, primary="make", detected=[])
+    if build_result is not None and captured_deps is not None:
+        build_result.captured_deps = captured_deps
 
     with (
         patch("app.workers.celery_app.start_scan", return_value="https://github.com/redis/hiredis"),
@@ -41,8 +43,7 @@ def _run_worker(tmp_path, *, capture_build_deps: bool, build_result=None, captur
         patch("app.workers.celery_app.run_grype.scan_sbom", return_value=[]),
         patch("app.workers.celery_app.check_files", return_value=[]),
         patch(
-            "app.workers.celery_app.run_build",
-            return_value=(build_result, captured_deps),
+            "app.workers.celery_app.run_build", return_value=(build_result),
         ) as mock_build,
     ):
         res = _scan_repository(

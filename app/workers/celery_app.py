@@ -268,10 +268,10 @@ def _scan_repository(self, scan_id, repo_url, upload_dir, capture_build_deps, bu
                     with stage(logger, "sandboxed build"):
                         try:
                             limits = BuildLimits(**build_limits) if build_limits else None
-                            build_res, captured_deps = run_build(ctx.workspace_path, ctx.build_system, limits=limits)
+                            build_res = run_build(ctx.workspace_path, ctx.build_system, limits=limits)
                             logger.info("Sandboxed build status=%s (detection=%s)", build_res.status, ctx.build_system)
-                            if build_res.status == "success" and captured_deps:
-                                captured = normalize_build_deps(captured_deps)
+                            if build_res.status == "success" and build_res.captured_deps:
+                                captured = normalize_build_deps(build_res.captured_deps)
                                 logger.info("Sandboxed build captured %d components: %s", len(captured), [c.name for c in captured])
                                 _merge_components_into_sbom(sbom, captured)
                             elif build_res.status not in {"skipped"}:

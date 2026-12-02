@@ -39,6 +39,23 @@ services:
       retries: 5
       start_period: 10s
 
+  docker_proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      IMAGES: 1
+      POST: 1
+      INFO: 1
+      NETWORKS: 0
+      VOLUMES: 0
+      EXEC: 0
+      AUTH: 0
+      SECRETS: 0
+      SWARM: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
   redis:
     image: redis:7
     restart: unless-stopped
@@ -73,14 +90,13 @@ services:
 
   celery_worker:
     <<: *backend
-    user: "0:0"
+    user: "10001:10001"
     command: >
       celery -A app.workers.celery_app.celery_app
       worker --loglevel=info --concurrency=2
     volumes:
     - .:/app
     - scan-uploads:/tmp/banana-chain-scans
-    - /var/run/docker.sock:/var/run/docker.sock
     - /tmp/banana-chain-workspaces:/tmp/banana-chain-workspaces
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -94,6 +110,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       SCAN_WORKSPACE_ROOT: /tmp/banana-chain-workspaces
       SCAN_WORKSPACE_MAX_AGE: ${SCAN_WORKSPACE_MAX_AGE:-4200}
+      DOCKER_HOST: tcp://docker_proxy:2375
     depends_on:
       migrate:
         condition: service_completed_successfully
