@@ -2,46 +2,55 @@
 
 ## What it does
 
-Banana Chain is a supply chain risk detector. You give it a public GitHub repo or upload your project files, and it lists every package your project depends on.
+Banana Chain is a supply chain risk detector. You give it a public GitHub repo or upload your project files, and it generates a CycloneDX SBOM, checks dependencies for known vulnerabilities, scores risk, and lets you inspect results and scan history in the web dashboard.
 
 ## Pipeline overview
 
 ![Pipeline diagram showing upload, Syft scan, and results table](docs/images/pipeline-overview.png)
 
-1. **Dashboard/Results:** users submit a repo and see the results.
-2. **Backend API:** FastAPI receives scan requests and serves results.
+1. **Dashboard/Results:** users submit a repo or upload files and inspect findings.
+2. **Backend API:** FastAPI receives scan requests and serves results and history.
 3. **Job Queue:** Redis and Celery run scans in the background.
-4. **Scan Repo:** Syft lists all dependencies (the SBOM) in an isolated Docker container.
-5. **Find Risks:** each dependency is checked against the OSV database.
+4. **Scan Repo:** Syft lists dependencies (CycloneDX SBOM) and C/C++ analyzers inspect build files.
+5. **Find Risks:** each dependency is matched against Grype vulnerability data and scored.
 6. **Database:** PostgreSQL stores scans, dependency lists, and findings.
 
 ## Tech stack
 
-- Python, FastAPI, Jinja2
-- Syft (SBOM generation, CycloneDX format)
-- PostgreSQL, SQLAlchemy, Alembic
-- Docker Compose
+- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS (Node 24)
+- **Backend:** Python 3.12, FastAPI, Celery, Redis
+- **Scanning:** Syft (`v1.54.1`), Grype (`v0.122.1`)
+- **Database:** PostgreSQL 16, SQLAlchemy, Alembic
+- **Containers:** Docker Compose
 
 # Quickstart
 
-## Vulnerability Scanning (Syft + Grype)
+## Option 1: Docker Compose (Recommended)
 
-The backend runs [Syft](https://github.com/anchore/syft) to build an SBOM, then
-[Grype](https://github.com/anchore/grype) to match every package against known
-vulnerabilities. Both need to be installed and on your PATH before you start the backend.
+This starts PostgreSQL, Redis, database migrations, the FastAPI backend, Celery worker/beat, and the Vite frontend together.
 
-**Versions we use:** Syft `<version>`, Grype `<version>` (check yours with the commands below).
+1. Copy the example environment file and adjust credentials if needed:
+   ```bash
+   cp .env.example .env
+   ```
+2. Build and start all services:
+   ```bash
+   docker compose up --build
+   ```
+3. Open the dashboard at `http://localhost:5173` (FastAPI OpenAPI docs are at `http://localhost:5000/docs`).
 
-### Install
+## Option 2: Run Locally (Without Full Compose)
+
+Running the API and worker directly on your host requires **Python 3.12**, **Node 24+**, **PostgreSQL**, **Redis**, **Syft**, and **Grype** on your `PATH`.
+
+### 1. Install Syft & Grype
+
+The backend runs [Syft](https://github.com/anchore/syft) (`v1.54.1`) to build an SBOM and [Grype](https://github.com/anchore/grype) (`v0.122.1`) to match vulnerabilities.
 
 **Windows**
-1. Download the Windows `.zip` for each tool from its GitHub releases page
-   (`anchore/syft` and `anchore/grype`).
-2. Unzip, and put `syft.exe` and `grype.exe` in a folder on your PATH (for example `C:\tools`).
-3. Open a **new** terminal so the PATH change shows up.
-
-Double-clicking the `.exe` files just flashes a window. They're command-line tools,
-so run them from a terminal.
+1. Download the Windows `.zip` for each tool from its GitHub releases page (`anchore/syft` and `anchore/grype`).
+2. Unzip, and put `syft.exe` and `grype.exe` in a folder on your `PATH` (for example `C:\tools`).
+3. Open a **new** terminal so the `PATH` change shows up.
 
 **WSL / Linux / Mac**
 ```bash
@@ -50,44 +59,67 @@ curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | sud
 ```
 On a Mac with Homebrew, `brew install syft grype` also works.
 
-### Check It Works
-
+Verify the install and download the vulnerability database once up front (otherwise the first scan waits on the download):
 ```bash
 syft --version
 grype --version
 grype db update
 ```
 
-`grype db update` downloads the vulnerability database. Do this once up front,
-otherwise your first scan will sit there while it downloads.
+### 2. Configure Environment & Start Services
 
-### Run the App
+1. Copy `.env.example` to `.env` and keep `POSTGRES_*`, `DATABASE_URL` (`localhost:5432`), and `REDIS_URL` (`localhost:6379/0`) in sync:
+   ```bash
+   cp .env.example .env
+   ```
+2. Ensure PostgreSQL and Redis are running (for example `docker compose up -d postgres redis`).
+3. In terminal 1, install Python dependencies, run migrations, and start the API from the repo root:
+   ```bash
+   pip install -r requirements.txt
+   python -m alembic upgrade head
+   uvicorn app.main:app --port 5000
+   ```
+4. In terminal 2, start the Celery worker from the repo root:
+   ```bash
+   celery -A app.workers.celery_app.celery_app worker --loglevel=info
+   ```
+5. In terminal 3, install frontend dependencies and start Vite:
+   ```bash
+   cd frontend
+   npm ci
+   npm run dev
+   ```
+6. Open `http://localhost:5173`. Vite proxies `/api`, `/health`, and `/scans` to `http://127.0.0.1:5000`, so use port `5173` in the browser.
 
-Backend, from the repo root (not from inside `app/`):
+## Running Checks & Tests
+
+**Frontend** (from `frontend/`, Node 24+):
 ```bash
-pip install -r requirements.txt
-uvicorn app.main:app --port 5000
+npm run lint
+npm run build
+npm test
 ```
 
-Frontend, in a second terminal:
+**Backend** (from repo root):
 ```bash
-cd frontend
-npm install
-npm run dev
+python -m ruff check .
+python -m pytest -q
 ```
 
 ## Project structure
 
 ```
-app.py             FastAPI routes (home page and /results)
-run_syft.py        Runs Syft and returns the SBOM as JSON
+app/               FastAPI app, API routes, schemas, analyzers, and Celery worker
+frontend/          React + TypeScript + Vite dashboard and unit tests
+migrations/        Alembic database migrations
+docker/            Dockerfiles for the app and sandboxed build runner
+scripts/           SBOM and scanner comparison scripts
+docs/              ADRs, API examples, task specs, and images
+tests/             Backend pytest suite and fixture repositories
+docker-compose.yml Multi-service development stack
+models.py          SQLAlchemy ORM models
+settings.py        Pydantic settings loaded from .env
 requirements.txt   Python dependencies
-templates/
-  main.html        Upload form
-  results.html     Results table and SBOM download
-docs/
-  images/          README images (pipeline-overview.png)
-README.md
 ```
 
 ## Contributing
@@ -96,4 +128,4 @@ See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## License
 
-TODO: choose a license 
+TODO: choose a license
