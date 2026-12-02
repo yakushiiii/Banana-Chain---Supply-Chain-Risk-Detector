@@ -101,10 +101,31 @@ def create_scan(
         raise
 
     # Commit first so a worker can read the scan by ID as soon as it receives it.
+def create_and_enqueue_scan(
+    request: RepoScanCreate,
+    session: Session,
+    *,
+    capture_build_deps: bool = False,
+    build_limits: dict | None = None,
+) -> ScanAccepted:
+    url = str(request.repo_url)
     try:
-        enqueue_scan(scan.id, capture_build_deps=capture_build_deps, build_limits=build_limits)
+        project = _find_or_create_project(session, url)
+        scan = Scan(project_id=project.id, status="queued")
+        session.add(scan)
+        session.commit()
+        session.refresh(scan)
+    except Exception:
+        session.rollback()
+        raise
+
+    try:
+        enqueue_scan(
+            scan.id,
+            capture_build_deps=capture_build_deps,
+            build_limits=build_limits,
+        )
     except ScanQueueError as exc:
-        # Avoid leaving an unprocessable job permanently in `queued`.
         scan.status = "failed"
         scan.error_message = "Scan job could not be queued"
         scan.finished_at = datetime.now(UTC)
@@ -113,6 +134,41 @@ def create_scan(
 
     return ScanAccepted(scan_id=scan.id, status=ScanStatus.QUEUED)
 
+
+@router.post("/scans", response_model=ScanAccepted,
+    status_code=202,
+    summary="Queue a GitHub repository scan",
+    responses={
+        202: {
+            "description": "Queued for asynchronous scanning",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "scan_id": "71f4c512-9340-4b41-b947-4b8f6043db12",
+                        "status": "queued",
+                    }
+                }
+            },
+        },
+        422: {"description": "Invalid or missing GitHub repository URL"},
+        503: {"description": "The scan queue is not available"},
+    },
+)
+def create_scan(
+    request: Annotated[RepoScanCreate, Body(
+            openapi_examples={
+                "github": {
+                    "summary": "Scan a public GitHub repository",
+                    "value": {
+                        "repo_url": "https://github.com/psf/requests"
+                    },
+                }
+            },
+        ),
+    ],
+    session: Annotated[Session, Depends(get_session)],
+) -> ScanAccepted:
+    return create_and_enqueue_scan(request, session)
 
 @router.get(
     "/scans/{scan_id}",

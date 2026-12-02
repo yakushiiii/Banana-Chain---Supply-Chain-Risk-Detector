@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app import run_grype, run_syft
 from app.api.history import router as history_router
-from app.api.scans import create_scan, get_session
+from app.api.scans import create_and_enqueue_scan, create_scan, get_session
 from app.api.scans import router as scans_router
 from app.pipeline.ingest.url import (
     InvalidRepoUrl,
@@ -34,6 +34,7 @@ from app.services.clone import CloneError, clone_repo
 from app.services.scan_errors import public_failure_message
 from app.services.scan_logging import redact
 from app.workers.celery_app import celery_app, scan_repository
+from app.api.scans import create_and_enqueue_scan
 
 app = FastAPI(title="Banana Chain: Supply Chain Risk Detector")
 app.include_router(scans_router)
@@ -216,26 +217,19 @@ def api_scan(
             400, "Enter a URL or upload files."
         )
 
-    if url and files:
-        raise HTTPException(
-            400, "Choose either a URL or upload files."
-        )
-
-    build_limits: dict | None = None
-    if capture_build_deps:
-        overrides = {
-            k: v
-            for k, v in {
-                "cpu_limit": cpu_limit,
-                "memory_limit_mb": memory_limit_mb,
-                "timeout_seconds": timeout_seconds,
-            }.items()
-            if v is not None
-        }
-        try:
-            build_limits = BuildLimits(**overrides).model_dump()
-        except ValidationError as exc:
-            raise HTTPException(422, redact(exc.errors()[0]["msg"])) from exc
+    overrides = {
+        k: v
+        for k, v in {
+            "cpu_limit": cpu_limit,
+            "memory_limit_mb": memory_limit_mb,
+            "timeout_seconds": timeout_seconds,
+        }.items()
+        if v is not None
+    }
+    try:
+        build_limits = BuildLimits(**overrides).model_dump()
+    except ValidationError as exc:
+        raise HTTPException(422, redact(exc.errors()[0]["msg"])) from exc
 
     # Repository scans use the existing database-backed API.
     if url:
@@ -246,7 +240,15 @@ def api_scan(
                 422, redact(exc.errors()[0]["msg"])
             ) from exc
 
-        accepted = create_scan(request, session, capture_build_deps=capture_build_deps, build_limits=build_limits,)
+        if capture_build_deps:
+            accepted = create_and_enqueue_scan(
+                request,
+                session,
+                capture_build_deps=True,
+                build_limits=build_limits,
+            )
+        else:
+            accepted = create_scan(request, session)
 
         return {
             "scan_id": str(accepted.scan_id),

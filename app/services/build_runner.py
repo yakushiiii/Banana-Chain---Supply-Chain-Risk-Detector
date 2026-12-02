@@ -92,7 +92,7 @@ def docker_args(name, folder, commands, limits: BuildLimits | None = None, captu
             "sh", "-c", script,
             ]
 
-def run_build(workspace_path, detection, timeout=600, limits: BuildLimits | None = None, capture_deps: bool = True,
+def run_build(workspace_path, detection, timeout=600, limits: BuildLimits | None = None, capture_deps: bool = False,
 ) -> BuildResult:
     commands, status = choose_commands(detection)
     if status:
