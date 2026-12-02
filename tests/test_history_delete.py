@@ -9,7 +9,16 @@ from sqlalchemy.orm import Session
 
 from app.api.history import router
 from app.api.scans import get_session
-from models import Component, ComponentVulnerability, EpssScore, Project, Sbom, Scan, ScanFinding, Vulnerability
+from models import (
+    Component,
+    ComponentVulnerability,
+    EpssScore,
+    Project,
+    Sbom,
+    Scan,
+    ScanFinding,
+    Vulnerability,
+)
 
 
 @pytest.fixture
@@ -91,7 +100,7 @@ def test_delete_finished_scan_cascades_and_preserves_project_and_other_scan(engi
 
 
 def test_delete_missing_or_active_scan_preserves_rows(engine, history_delete_data):
-    client, (target, other, queued, running, project, sbom, component, match, other_match, finding, advisory, observed) = history_delete_data
+    client, (target, other, queued, running, project, _sbom, component, match, _other_match, finding, _advisory, _observed) = history_delete_data
     assert client.delete(f"/api/scans/{uuid4()}").status_code == 404
     for id in (queued, running):
         assert client.delete(f"/api/scans/{id}").status_code == 409
