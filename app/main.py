@@ -212,9 +212,10 @@ def api_scan(
     url = url.strip() if url else None
 
     if not url and not files:
-        raise HTTPException(
-            400, "Enter a URL or upload files."
-        )
+        raise HTTPException(400, "Enter a URL or upload files.")
+
+    if url and files:
+        raise HTTPException(400, "Choose either a URL or upload files.")
 
     overrides = {
         k: v
