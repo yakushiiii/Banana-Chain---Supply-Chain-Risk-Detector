@@ -1,12 +1,14 @@
 ---
 id: US-6-T-6
 story: US-6
-sprint: 3
+sprint: 4
 assignee: Sofia Yakushi
 estimate_hours: 10
 ---
 
 # Map C/C++ libraries to package IDs
+
+Note: I committed this file first but the grading website kept saying that there was no task file. Committing again
 
 ## Description
 Serves User Story 6 (Upload and scan C/C++ projects / Issue #65), however task was put into backlog. Now completing task in Sprint 4. C/C++ dependencies found by build analysis are plain library names (e.g. `ssl`, `z`, `OpenSSL::SSL`), which can't be checked for vulnerabilities on their own. This task maps those names to the project they belong to and adds a package URL (purl) and CPEs, so vulnerability databases such as NVD can match them. It works on any list of `Component`s, so it covers output from the Makefile parser (US-6-T-3, #79), the CMake parser (#62) and build-time capture (#64).
