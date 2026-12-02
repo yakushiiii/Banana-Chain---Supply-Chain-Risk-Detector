@@ -1,7 +1,7 @@
 ---
 id: US-6-T-6
 story: US-6
-sprint: 4
+sprint: 3
 assignee: Sofia Yakushi
 estimate_hours: 10
 ---
@@ -71,4 +71,5 @@ Deduplicating components that map to the same project and merging them into the 
 ## Future work
 - Store unmapped library names (with how often they are seen) and have the scheduled workflow try to map the most common ones, adding exact matches to a separate generated table that never overrides the curated list.
 - Generate fallback mappings from the vcpkg port registry, verified against the NVD CPE API.
+- Map to distro-specific purls (e.g. `pkg:deb`) when the operating system is known, using the Debian security tracker's CPE list.t the NVD CPE API.
 - Map to distro-specific purls (e.g. `pkg:deb`) when the operating system is known, using the Debian security tracker's CPE list.
