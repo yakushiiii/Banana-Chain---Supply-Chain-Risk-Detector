@@ -6,6 +6,8 @@ assignee: Rachel
 estimate_hours: 6
 ---
 
+# Grype Integration
+
 ## Description
 Grype scans the merged SBOM and matches each package against its vulnerability database. Each package receives a security score based on its Grype findings.
 
