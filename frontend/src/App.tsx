@@ -20,6 +20,7 @@ import {
 } from "./scanPresentation";
 import { useRoute } from "./Route";
 import HistoryPage from "./HistoryPage";
+import BananaRain from "./bananaRain";
 
 type Status = "loading" | "ok" | "error";
 type Tab = "github" | "upload";
@@ -230,6 +231,7 @@ export default function App() {
 
   return (
     <main className="min-h-screen bg-gray-50 px-4 py-12">
+      <BananaRain />
       <div className="mx-auto max-w-4xl space-y-8">
         <div>
           <h1 className="text-3xl font-extrabold text-gray-900">
