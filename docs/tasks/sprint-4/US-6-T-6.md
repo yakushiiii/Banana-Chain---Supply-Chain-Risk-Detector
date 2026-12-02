@@ -1,7 +1,7 @@
 ---
 id: US-6-T-6
 story: US-6
-sprint: 3
+sprint: 4
 assignee: Sofia Yakushi
 estimate_hours: 10
 ---
