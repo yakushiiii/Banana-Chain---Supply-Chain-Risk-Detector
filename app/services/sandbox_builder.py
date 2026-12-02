@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import os
 import subprocess
 import time
 import uuid
 from pathlib import Path
-from sys import platform
 
 from pydantic import BaseModel, Field
 
@@ -64,24 +62,6 @@ def _detect_build_command(workspace: Path) -> tuple[str, list[str]] | None:
     return None
 
 
-def _sandbox_user_args() -> list[str]:
-    # Linux bind mounts retain host ownership and permissions.
-    if platform != "linux":
-        return []
-
-    uid = os.geteuid()
-    gid = os.getegid()
-
-    # Never override the image's non-root user with root.
-    if uid == 0 or gid == 0:
-        return []
-
-    return [
-        f"--user={uid}:{gid}",
-        "--env=HOME=/tmp",
-    ]
-
-
 def _force_remove_container(container_name: str) -> None:
     subprocess.run(
         ["docker", "rm", "-f", container_name],
@@ -134,7 +114,6 @@ def run_sandboxed_build(
         f"--memory={cfg.memory_limit_mb}m",
         f"--memory-swap={cfg.memory_limit_mb}m",
         f"--pids-limit={cfg.pids_limit}",
-        *_sandbox_user_args(),
         "-v",
         f"{workspace}:/workspace",
         "-w",
