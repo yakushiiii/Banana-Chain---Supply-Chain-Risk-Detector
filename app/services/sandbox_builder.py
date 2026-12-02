@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -101,6 +103,10 @@ def run_sandboxed_build(
     cfg = limits or BuildLimits()
     container_name = f"banana-build-{uuid.uuid4().hex[:12]}"
 
+    user_args: list[str] = []
+    if sys.platform.startswith("linux") and os.getuid() != 0:
+        user_args = ["--user", f"{os.getuid()}:{os.getgid()}"]
+
     docker_cmd = [
         "docker",
         "run",
@@ -110,6 +116,7 @@ def run_sandboxed_build(
         "--network=none",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
+        *user_args,
         f"--cpus={cfg.cpu_limit}",
         f"--memory={cfg.memory_limit_mb}m",
         f"--memory-swap={cfg.memory_limit_mb}m",
