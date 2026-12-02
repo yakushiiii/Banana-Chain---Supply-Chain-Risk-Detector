@@ -125,6 +125,9 @@ def _merge_components_into_sbom(sbom: dict, components: list) -> None:
             entry["version"] = comp.version
         if comp.purl is not None:
             entry["purl"] = comp.purl
+        cpe = next((p.value for p in comp.properties if p.name == "cpe"), None)
+        if cpe:
+            entry["cpe"] = cpe
         existing.append(entry)
 
 
@@ -293,6 +296,8 @@ def _scan_repository(self, scan_id, repo_url, upload_dir, capture_build_deps, bu
                                     message="Sandboxed C/C++ build failed unexpectedly; showing static SBOM only.",
                                 )
                             )
+            if build_components:
+                _merge_components_into_sbom(sbom, build_components)
 
             component_ids = [uuid4() for _ in unique_components(sbom)]
             progress("saving SBOM", "persisting")

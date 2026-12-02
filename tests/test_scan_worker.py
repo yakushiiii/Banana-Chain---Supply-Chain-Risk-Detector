@@ -4,12 +4,13 @@ import pytest
 from billiard.exceptions import SoftTimeLimitExceeded
 from sqlalchemy.orm import Session
 
-from app.schemas import Component, Confidence
+from app.schemas import Component, ComponentProperty, Confidence
 from app.services import scan_persistence
 from app.services.clone import CloneError
 from app.services.scan_errors import TIMEOUT_MESSAGE, SafeScanFailure, ScanTimeout
 from app.services.workspace import workspace_root
 from app.workers import celery_app as worker
+from app.workers.celery_app import _merge_components_into_sbom
 from models import Project, Scan
 
 SAMPLE_SBOM = {
@@ -379,3 +380,17 @@ def test_validation_clone_errors_are_not_retried(code, message, mock_scanners, m
     with pytest.raises(SafeScanFailure, match=message):
         worker.scan_repository.run(str(uuid4()), "https://github.com/test/repo")
     assert len(calls) == 1
+
+def test_static_build_components_merged_with_cpe():
+    sbom = {"components": [{"name": "flask", "type": "library", "purl": "pkg:pypi/flask@3.1.3"}]}
+    comps = [
+        Component(name="ssl", type="library", source="makefile", confidence="inferred",
+                  purl="pkg:generic/openssl",
+                  properties=[ComponentProperty(name="cpe", value="cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*")]),
+        Component(name="crypto", type="library", source="makefile", confidence="inferred",
+                  purl="pkg:generic/openssl"),
+    ]
+    _merge_components_into_sbom(sbom, comps)
+    names = [c["name"] for c in sbom["components"]]
+    assert names == ["flask", "ssl"]
+    assert sbom["components"][1]["cpe"] == "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*"
