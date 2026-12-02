@@ -87,6 +87,12 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+  workspace_init:
+    image: busybox:1.36
+    command: sh -c "mkdir -p /tmp/banana-chain-workspaces /tmp/banana-chain-scans && chown -R 10001:10001 /tmp/banana-chain-workspaces /tmp/banana-chain-scans"
+    volumes:
+      - /tmp/banana-chain-workspaces:/tmp/banana-chain-workspaces
+      - scan-uploads:/tmp/banana-chain-scans
 
   celery_worker:
     <<: *backend
@@ -112,6 +118,8 @@ services:
       SCAN_WORKSPACE_MAX_AGE: ${SCAN_WORKSPACE_MAX_AGE:-4200}
       DOCKER_HOST: tcp://docker_proxy:2375
     depends_on:
+      workspace_init: 
+        condition: service_completed_successfully
       migrate:
         condition: service_completed_successfully
       redis:

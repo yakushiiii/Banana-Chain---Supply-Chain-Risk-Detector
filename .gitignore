@@ -16,3 +16,4 @@ output/
 node_modules/
 
 tmp/
+.banana-workspaces/

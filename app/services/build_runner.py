@@ -119,7 +119,7 @@ def run_build(workspace_path, detection, timeout=600, limits: BuildLimits | None
     try:
         result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=effective_timeout, check=False)
     except subprocess.TimeoutExpired as e:
-        subprocess.run(["docker", "kill", name], capture_output=True,check=False)
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
         output = e.output or ""
         if isinstance(output, bytes):
             output = output.decode("utf-8", errors="replace")
