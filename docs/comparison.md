@@ -126,3 +126,52 @@ One row per tool per repo. Put the table in `docs/comparison-results.md` (or bel
 
 | Repo | Tool | Components | Vulns | Crit / High / Med / Low / Neg / Unk | Time (s, median of 3) | Setup notes |
 |---|---|---|---|---|---|---|
+
+## Summary: Syft, Banana Chain and GitHub
+
+This combines the Syft results (`docs/syft-comparison.md`) and the GitHub results (`docs/github-comparison.md`) into one table. Trivy and OSV-Scanner are not in this summary.
+
+"Syft" is the raw component count from `syft dir:<repo> -o cyclonedx-json`. "Banana Chain" is what the app keeps after its one-component-per-PURL rule, and includes file entries. "GitHub" is the number of dependencies in GitHub's SBOM export, without the repo itself.
+
+| Repo | Syft components | Banana Chain components | GitHub dependencies | Banana Chain vulns (C / H / M / L) | GitHub Dependabot alerts (C / H / M / L) |
+|---|---|---|---|---|---|
+| js-app | 54 | 54 | 52 | 4 (0 / 2 / 2 / 0) | 4 (0 / 2 / 2 / 0) |
+| py-app | 6 | 6 | 5 | 7 (1 / 4 / 2 / 0) | 7 (1 / 4 / 2 / 0) |
+| go-app | 4 | 4 | 3 | 3 (0 / 3 / 0 / 0) | 1 (0 / 1 / 0 / 0) |
+| empty-repo | 0 | 0 | 0 | 0 | 0 |
+| flask (latest, 2026-12-02) | 124 | 116 | 115 | 82 (5 / 25 / 43 / 9) * | not visible ** |
+| gin (latest, 2026-12-02) | 51 | 47 | 42 | 37 (9 / 15 / 11 / 1, 1 unknown) * | not visible ** |
+
+\* Vulnerability counts for Flask and Gin are from the pinned tags (3.1.3 and v1.12.0), the component counts are from the latest default branch, so these are different commits.
+\*\* Dependabot alerts are only visible to people with access to the repo.
+
+Alerts are open alerts (0 closed) read on 2026-12-01. GitHub calls the Medium level "Moderate". Details are in `docs/github-comparison.md`.
+
+Why the component counts differ:
+- Syft and Banana Chain differ only by the duplicate rule (the same GitHub Action used in several workflow files).
+- GitHub is lower because it does not list `file` entries or the root package, and it counts each action once.
+- For the pinned tags, Syft finds 145 components for Flask and 54 for Gin, and Banana Chain keeps 138 and 50.
+
+How the vulnerability counts compare:
+- `js-app` (4) and `py-app` (7): Banana Chain and Dependabot match on count and severity.
+- `go-app`: Banana Chain reports 3 findings, GitHub 1 alert, for the same package (`golang.org/x/text`). The likely cause is that Banana Chain counts each advisory ID separately. This is unconfirmed.
+- Total across the fixtures: 14 findings vs 12 alerts.
+
+## Conclusions
+
+### Syft (SBOM only)
+- **Strengths:** works on any folder with no GitHub needed. Reads lockfiles, manifests and files. Outputs CycloneDX.
+- **Limits:** only lists components, with no vulnerabilities or severity. Lists every place a package is found, so duplicates (like GitHub Actions) inflate the count. Counts depend on the Syft version (`go-app` has 4 or 5 components depending on it).
+
+### Banana Chain (Syft + Grype)
+- **Strengths:** finds the same components as Syft and adds vulnerabilities with severity, CVSS and a fixed version, plus a summary and a searchable table. Works from a public GitHub URL or uploaded files, with no command line needed.
+- **Limits:** needs Docker Compose, Postgres and Redis to run. A URL scan only clones the default branch. Findings depend on the Grype database date. Keeps one component per PURL.
+
+### GitHub (Dependency graph and Dependabot)
+- **Strengths:** needs only a few settings, no install. Updates itself on every push and can show alerts on the default branch. Finds the same npm, Python and Go packages as Syft for our fixtures, and lists GitHub Actions. Its alerts matched Banana Chain's findings on count and severity for `js-app` and `py-app`.
+- **Limits:** only for repos on GitHub, and only the default branch. Cannot scan uploaded files. Alerts are visible only to people with access, so we couldn't read them on Flask or Gin. On a new repo the alerts took about 45 minutes to appear after the Dependency graph showed the packages. It raised 1 alert for `go-app` where Banana Chain reported 3 findings. Some Flask entries have no version.
+
+### When to use each
+- **GitHub:** for repos you own that you want watched all the time, with alerts as part of your normal workflow. Don't expect results right after a first push.
+- **Banana Chain:** for a quick check of any repo or an uploaded project, including ones you don't own, when you want severity, fixes and a downloadable SBOM in one place.
+- **Syft alone:** when you only need the component list, for example to feed another tool or save an SBOM in a pipeline.

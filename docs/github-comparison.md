@@ -2,14 +2,15 @@
 
 Issue #104. This compares what GitHub's Dependency graph and Dependabot alerts report for the test repos in `docs/comparison.md` with what Banana Chain reports.
 
-**Run by:** Samuel Renteria  **Date:** 2026-12-01
+**Run by:** Samuel Renteria  **Date:** 2026-12-01 / 2026-12-02
 **Banana Chain:** Syft 1.54.1 + Grype <run `grype --version`>, Grype DB <run `grype db status`>
 **GitHub:** SBOM export from Insights > Dependency graph, and Security > Dependabot
 
 ## Summary
 
 - **Dependencies:** GitHub and Banana Chain find the same packages. Every difference in the counts is explained by files, the root package, duplicate GitHub Actions, or how GitHub writes action versions.
-- **Vulnerabilities:** Banana Chain found vulnerabilities in every fixture except `empty-repo`. GitHub's Dependabot showed **0 open / 0 closed alerts** on the fixtures repo when checked (see section 4). This is not confirmed as a final result and the cause is not known.
+- **Vulnerabilities:** For `js-app` and `py-app`, Banana Chain and Dependabot found the same number of vulnerabilities with the same severity breakdown (4 and 7). For `go-app`, Banana Chain found 3 and Dependabot 1. `empty-repo` had none on both sides. Overall 14 findings vs 12 alerts (see section 4).
+- **Timing:** Dependabot showed 0 alerts at first on the new fixtures repo. All 12 alerts appeared about 45 minutes after the Dependency graph first listed the packages.
 
 ## 1. Test repos and setup
 
@@ -27,16 +28,16 @@ Limits:
 
 ## 2. Results
 
-| Repo | Banana Chain components | GitHub dependencies | Banana Chain vulns (C / H / M / L) | GitHub Dependabot alerts |
+| Repo | Banana Chain components | GitHub dependencies | Banana Chain vulns (C / H / M / L) | GitHub Dependabot alerts (C / H / M / L) |
 |---|---|---|---|---|
-| js-app | 54 (53 libraries + 1 file) | 52 | 4 (0 / 2 / 2 / 0) | 0 open / 0 closed * |
-| py-app | 6 (5 libraries + 1 file) | 5 | 7 (1 / 4 / 2 / 0) | 0 open / 0 closed * |
-| go-app | 4 (3 libraries + 1 file) | 3 | 3 (0 / 3 / 0 / 0) | 0 open / 0 closed * |
-| empty-repo | 0 | 0 | 0 (0 / 0 / 0 / 0) | 0 open / 0 closed * |
+| js-app | 54 (53 libraries + 1 file) | 52 | 4 (0 / 2 / 2 / 0) | 4 (0 / 2 / 2 / 0) |
+| py-app | 6 (5 libraries + 1 file) | 5 | 7 (1 / 4 / 2 / 0) | 7 (1 / 4 / 2 / 0) |
+| go-app | 4 (3 libraries + 1 file) | 3 | 3 (0 / 3 / 0 / 0) | 1 (0 / 1 / 0 / 0) |
+| empty-repo | 0 | 0 | 0 (0 / 0 / 0 / 0) | 0 |
 | flask (latest, 2026-12-02) | 116 (109 libraries + 7 files) | 115 | 82 (5 / 25 / 43 / 9), pinned 3.1.3 | not visible |
 | gin (latest, 2026-12-02) | 47 (42 libraries + 5 files) | 42 | 37 (9 / 15 / 11 / 1, 1 unknown), pinned v1.12.0 | not visible |
 
-\* Read on 2026-12-01 in the evening. See section 4.
+Alerts are open alerts (0 closed), read on 2026-12-01 at about 11 pm. GitHub calls the Medium level "Moderate". The flask and gin cells are explained in section 1 (Limits).
 
 Banana Chain fixture numbers are from `python scripts/run_comparison.py` (Negligible and Unknown were 0 for all four fixtures). On the pinned tags that script reports 145 components for Flask and 54 for Gin before the app's one-component-per-PURL rule (138 and 50 in `docs/syft-comparison.md`).
 
@@ -58,28 +59,59 @@ I compared GitHub's SBOM export with Banana Chain's Syft output package by packa
 | flask | The 9 GitHub Actions match by name. GitHub shows a commit SHA and Banana Chain shows the version tag (e.g. `v7.0.1`) | Flask pins actions by SHA with a version comment. GitHub keeps the SHA, Syft uses the comment |
 | flask | Banana Chain has 124 components in the raw SBOM, 116 after duplicates. GitHub has 115 | 8 duplicate actions are dropped, and 7 `file` entries are not listed by GitHub |
 
-Lockfile vs manifest: both tools picked up `package-lock.json` for `js-app` and the pinned `requirements.txt` for `py-app`, so there was no case here where one tool found a package from a lockfile that the other missed. `py-app` has no lockfile, so neither lists transitive Python packages.
+Lockfile vs manifest: both tools picked up `package-lock.json` for `js-app` and the pinned `requirements.txt` for `py-app`, so there was no case here where one tool found a package from a lockfile that the other missed. GitHub's alerts name the file each package came from (`package-lock.json`, `requirements.txt`, `go.mod`). `py-app` has no lockfile, so neither lists transitive Python packages.
 
 ## 4. Vulnerabilities and alerts
 
-Banana Chain found vulnerabilities in `js-app` (4), `py-app` (7) and `go-app` (3). The vulnerable packages listed in `tests/fixtures/README.md` are `lodash@4.17.20`, `requests`, `urllib3`, `PyYAML` and `golang.org/x/text@v0.3.7`.
+GitHub's Dependabot page for `banana-chain-gh-fixtures` shows **12 open and 0 closed alerts**, all marked Direct. They were found in `js-app/package-lock.json`, `py-app/requirements.txt` and `go-app/go.mod`.
 
-GitHub's Dependabot page for `banana-chain-gh-fixtures` showed **0 open and 0 closed alerts**, even though:
-- Dependency graph and Dependabot alerts were both switched on in Settings.
-- The graph lists the packages (the SBOM export contains `lodash 4.17.20`, `PyYAML 5.3.1`, `requests 2.32.5`, `urllib3 2.6.3` and `golang.org/x/text 0.3.7`).
-- A commit was pushed after enabling alerts.
+**Timing.** The first check, at about 10:30 pm, showed 0 alerts with Dependabot alerts already switched on, and one extra commit had been pushed. All 12 alerts were then opened at the same time, about 10:58 pm, which is about 45 minutes after the Dependency graph first listed the packages (SBOM export at about 10:11 pm). The reason for the delay is not known.
 
-**Status: unresolved.** The cause is not known. Possible reasons are a delay in alert generation on a new repo, or GitHub not matching these versions to an advisory. Neither is confirmed. If alerts appear later, fill in the table in section 2 and list which known-vulnerable packages GitHub flagged:
+### Alerts by fixture
+
+| Fixture | Banana Chain (C / H / M / L) | GitHub (C / H / M / L) | Match |
+|---|---|---|---|
+| js-app | 4 (0 / 2 / 2 / 0) | 4 (0 / 2 / 2 / 0) | Same count and severities |
+| py-app | 7 (1 / 4 / 2 / 0) | 7 (1 / 4 / 2 / 0) | Same count and severities |
+| go-app | 3 (0 / 3 / 0 / 0) | 1 (0 / 1 / 0 / 0) | Banana Chain has 2 more |
+| empty-repo | 0 | 0 | Same |
+| Total | 14 | 12 | |
+
+The 12 GitHub alerts:
+
+| # | Package | Fixture | Severity |
+|---|---|---|---|
+| 6 | PyYAML | py-app | Critical |
+| 8, 9, 10, 11 | urllib3 (4 alerts) | py-app | High |
+| 12 | urllib3 | py-app | Moderate |
+| 7 | requests | py-app | Moderate |
+| 2, 5 | lodash (2 alerts) | js-app | High |
+| 3, 4 | lodash (2 alerts) | js-app | Moderate |
+| 1 | golang.org/x/text | go-app | High |
+
+Advisory IDs (GHSA / CVE) were not captured. Open each alert and add them if the team wants a per-advisory comparison.
+
+### Known-vulnerable packages
 
 | Package | Banana Chain | GitHub |
 |---|---|---|
-| `lodash@4.17.20` (js-app) | | |
-| `requests`, `urllib3`, `PyYAML` (py-app) | | |
-| `golang.org/x/text@v0.3.7` (go-app) | | |
+| `lodash@4.17.20` (js-app) | See note below | Flagged, 4 alerts |
+| `requests`, `urllib3`, `PyYAML` (py-app) | See note below | All three flagged (1 + 5 + 1 alerts) |
+| `golang.org/x/text@v0.3.7` (go-app) | See note below | Flagged, 1 alert |
 
-To fill in Banana Chain's column, print `packages_with_vulns` from `run_pipeline` in `scripts/run_comparison.py` for each fixture.
+Note: Banana Chain's per-package results were not recorded, only totals. The py-app total of 7 is consistent with 1 + 5 + 1, which is what the fixtures README expects. To print the package names for a fixture, run from the project root:
 
-**Advisory source, as a likely cause for any difference:** Dependabot alerts use the GitHub Advisory Database (reviewed advisories). Banana Chain's findings come from Grype's database, which merges several sources including GitHub advisories and NVD, so Banana Chain can report more findings or different advisory IDs for the same package. Note that `README.md` says Banana Chain checks against OSV, but the app uses Grype.
+```bash
+python -c "import sys; sys.path.insert(0,'scripts'); from pathlib import Path; import run_comparison as r; print(r.run_pipeline(Path('tests/fixtures/repos/py-app'), 1)['packages_with_vulns'])"
+```
+
+### Mismatch: go-app (3 vs 1)
+
+Both tools flag `golang.org/x/text@v0.3.7`, but Banana Chain reports 3 findings and GitHub 1 alert. **Likely cause (unconfirmed):** Banana Chain counts one finding per package and vulnerability ID, so the same issue listed under more than one ID (for example a CVE and a GitHub or Go advisory ID) counts more than once. GitHub shows one alert per advisory. To confirm, print the 3 IDs Banana Chain reports for `go-app` and compare them with the GitHub alert.
+
+### Advisory source
+
+Dependabot alerts use the GitHub Advisory Database (reviewed advisories). Banana Chain's findings come from Grype's database, which merges several sources including GitHub advisories and NVD. For `js-app` and `py-app` the two agreed on count and severity, so the sources did not cause a visible difference there. Note that `README.md` says Banana Chain checks against OSV, but the app uses Grype.
 
 ## 5. Other differences
 
@@ -89,6 +121,7 @@ To fill in Banana Chain's column, print `packages_with_vulns` from `run_pipeline
 | Input | Public GitHub URL or uploaded files | Repo must be on GitHub (push needed) |
 | Advisory source | Grype database | GitHub Advisory Database |
 | Who sees alerts | Whoever runs the scan | People with access to the repo |
+| Time to first results | About 5 seconds per fixture in `run_comparison.py` (Syft + Grype, DB already downloaded) | On a new repo, alerts appeared about 45 minutes after the Dependency graph first listed the packages |
 | SBOM export | CycloneDX from the app | SPDX from the Dependency graph page |
 | Files in the count | Yes (`file` entries) | No |
 | Duplicates | One per PURL in the app, all kept in the raw SBOM | One entry per package version |
