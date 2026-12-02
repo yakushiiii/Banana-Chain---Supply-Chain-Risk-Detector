@@ -6,7 +6,7 @@ Everything for the Banana Chain 1.0 release.
 |---|---|
 | [Release Summary](Release%20Summary.pdf) | Summary of the release |
 | [User Guide](User%20Guide.md) | How to use the Banana Chain dashboard |
-| [Test Plan and Report](Test%20Plan%20and%20Report.pdf) | System test scenarios, results, and unit tests |
+| [Test Plan and Report](../Test%20Plan%20and%20Report/Test_Plan_and_Report.pdf) | System test scenarios, results, and unit tests |
 | [bom.cdx.json](bom.cdx.json) | CycloneDX SBOM listing Banana Chain's own dependencies |
 
 ## Installation
