@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 
 from app.schemas import ScanContext
-from app.services.analyzers import MakefileAnalyzer
+from app.services.analyzers import MakefileAnalyzer, CMakeAnalyzer
 from app.services.build_detect import detect_build
 
 REPOS = Path(__file__).parent / "fixtures" / "repos"
@@ -117,8 +117,13 @@ def test_cmake_app_is_not_read_by_makefile_analyzer():
     _, found = analyze("cpp-cmake-app")
     assert found == {}
 
-
-@pytest.mark.skip(reason="needs the CMake parser from #62")
 def test_cpp_cmake_app_finds_openssl_and_zlib():
-    """Once #62 lands: find_package(OpenSSL/ZLIB) and OpenSSL::SSL, OpenSSL::Crypto,
-    ZLIB::ZLIB should map to the openssl and zlib projects."""
+    """find_package(OpenSSL/ZLIB) and the OpenSSL::SSL, OpenSSL::Crypto and ZLIB::ZLIB targets map to openssl and zlib."""
+    path = REPOS / "cpp-cmake-app"
+    ctx = ScanContext(scan_id=uuid4(), workspace_path=path, build_system=detect_build(path))
+    found = {c.name: c for c in CMakeAnalyzer().analyze(ctx)}
+    assert set(found) == {"OpenSSL", "ZLIB", "OpenSSL::SSL", "OpenSSL::Crypto", "ZLIB::ZLIB"}
+    for name in ("OpenSSL", "OpenSSL::SSL", "OpenSSL::Crypto"):
+        assert found[name].purl == "pkg:generic/openssl"
+    for name in ("ZLIB", "ZLIB::ZLIB"):
+        assert found[name].purl == "pkg:generic/zlib"
