@@ -139,7 +139,7 @@ def name_from_path(path):
             return part
     return None
 
-def add_finding(components, name, location, evidence, system=False):
+def add_finding(components, name, location, evidence, system=False, source="makefile", confidence=Confidence.INFERRED, version=None):
     if name in components:
         existing = components[name]
         if location not in existing.locations:
@@ -147,7 +147,7 @@ def add_finding(components, name, location, evidence, system=False):
         if not any(p.name == "evidence" and p.value == evidence for p in existing.properties):
             existing.properties.append(ComponentProperty(name="evidence", value=evidence))
     else:
-        components[name] = Component(name=name, type="library", locations=[location], source="makefile", confidence=Confidence.INFERRED, properties=[ComponentProperty(name="evidence", value=evidence)])
+        components[name] = Component(name=name, type="library", version=version, locations=[location], source=source, confidence=confidence, properties=[ComponentProperty(name="evidence", value=evidence)])
 
     if system:
         component = components[name]

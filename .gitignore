@@ -10,9 +10,17 @@ __pycache__/
 venv/
 .pytest_cache/
 
-./vscode/
+.vscode/
 
 output/
 node_modules/
 
 tmp/
+
+# C/C++ build output in fixtures
+tests/fixtures/repos/**/build/
+tests/fixtures/repos/**/_build/
+tests/fixtures/repos/**/*.o
+tests/fixtures/repos/**/*.a
+tests/fixtures/repos/*/main
+tests/fixtures/repos/*/app
