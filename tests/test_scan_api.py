@@ -50,7 +50,7 @@ def api_fixture(monkeypatch):
             yield session
 
     dispatched = []
-    monkeypatch.setattr(scan_api, "enqueue_scan", dispatched.append)
+    monkeypatch.setattr(scan_api, "enqueue_scan", lambda scan_id, **_options: dispatched.append(scan_id))
     app.dependency_overrides[scan_api.get_session] = override_session
     with TestClient(app) as client:
         yield client, engine, dispatched
@@ -153,7 +153,7 @@ def test_malformed_scan_id_returns_422(api_fixture):
 def test_queue_failure_marks_scan_failed(api_fixture, monkeypatch):
     client, engine, dispatched = api_fixture
 
-    def reject(_scan_id):
+    def reject(_scan_id, **_options):
         raise scan_api.ScanQueueError("offline")
 
     monkeypatch.setattr(scan_api, "enqueue_scan", reject)

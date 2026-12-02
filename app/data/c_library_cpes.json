@@ -1,0 +1,1086 @@
+{
+  "abseil": {
+    "aliases": [
+      "abseil",
+      "abseil-cpp",
+      "absl",
+      "absl_base",
+      "absl_strings"
+    ],
+    "cpes": [
+      {
+        "product": "common_libraries",
+        "vendor": "abseil"
+      }
+    ]
+  },
+  "boost": {
+    "aliases": [
+      "boost",
+      "boost_system",
+      "boost_filesystem",
+      "boost_thread",
+      "boost_program_options",
+      "boost_regex",
+      "boost_date_time",
+      "boost_chrono",
+      "boost_iostreams",
+      "boost_serialization"
+    ],
+    "cpes": [
+      {
+        "product": "boost",
+        "vendor": "boost"
+      }
+    ]
+  },
+  "boringssl": {
+    "aliases": [
+      "boringssl"
+    ],
+    "cpes": [
+      {
+        "product": "boringssl",
+        "vendor": "google"
+      }
+    ]
+  },
+  "botan": {
+    "aliases": [
+      "botan",
+      "botan-2",
+      "botan-3"
+    ],
+    "cpes": [
+      {
+        "product": "botan",
+        "vendor": "botan_project"
+      }
+    ]
+  },
+  "brotli": {
+    "aliases": [
+      "brotli",
+      "brotlienc",
+      "brotlidec",
+      "brotlicommon",
+      "libbrotlienc",
+      "libbrotlidec",
+      "libbrotlicommon"
+    ],
+    "cpes": [
+      {
+        "product": "brotli",
+        "vendor": "google"
+      }
+    ]
+  },
+  "bzip2": {
+    "aliases": [
+      "bzip2",
+      "bz2",
+      "libbz2",
+      "bzip2::bzip2"
+    ],
+    "cpes": [
+      {
+        "product": "bzip2",
+        "vendor": "bzip"
+      }
+    ]
+  },
+  "c-ares": {
+    "aliases": [
+      "c-ares",
+      "cares",
+      "libcares"
+    ],
+    "cpes": [
+      {
+        "product": "c-ares",
+        "vendor": "c-ares_project"
+      }
+    ]
+  },
+  "cairo": {
+    "aliases": [
+      "cairo",
+      "cairo-gobject"
+    ],
+    "cpes": [
+      {
+        "product": "cairo",
+        "vendor": "cairographics"
+      }
+    ]
+  },
+  "civetweb": {
+    "aliases": [
+      "civetweb"
+    ],
+    "cpes": [
+      {
+        "product": "civetweb",
+        "vendor": "civetweb_project"
+      }
+    ]
+  },
+  "cjson": {
+    "aliases": [
+      "cjson",
+      "libcjson"
+    ],
+    "cpes": [
+      {
+        "product": "cjson",
+        "vendor": "davegamble"
+      },
+      {
+        "product": "cjson",
+        "vendor": "cjson_project"
+      }
+    ]
+  },
+  "curl": {
+    "aliases": [
+      "curl",
+      "libcurl",
+      "curl::libcurl"
+    ],
+    "cpes": [
+      {
+        "product": "libcurl",
+        "vendor": "haxx"
+      },
+      {
+        "product": "curl",
+        "vendor": "haxx"
+      }
+    ]
+  },
+  "expat": {
+    "aliases": [
+      "expat",
+      "libexpat",
+      "expat::expat"
+    ],
+    "cpes": [
+      {
+        "product": "libexpat",
+        "vendor": "libexpat_project"
+      }
+    ]
+  },
+  "ffmpeg": {
+    "aliases": [
+      "ffmpeg",
+      "avcodec",
+      "avformat",
+      "avutil",
+      "swscale",
+      "swresample",
+      "avfilter",
+      "avdevice",
+      "libavcodec",
+      "libavformat",
+      "libavutil"
+    ],
+    "cpes": [
+      {
+        "product": "ffmpeg",
+        "vendor": "ffmpeg"
+      }
+    ]
+  },
+  "flac": {
+    "aliases": [
+      "flac",
+      "flac++",
+      "libflac"
+    ],
+    "cpes": [
+      {
+        "product": "flac",
+        "vendor": "flac_project"
+      }
+    ]
+  },
+  "fmt": {
+    "aliases": [
+      "fmt",
+      "fmt::fmt"
+    ],
+    "cpes": [
+      {
+        "product": "fmt",
+        "vendor": "fmt"
+      }
+    ]
+  },
+  "freetype": {
+    "aliases": [
+      "freetype",
+      "freetype2",
+      "freetype::freetype"
+    ],
+    "cpes": [
+      {
+        "product": "freetype",
+        "vendor": "freetype"
+      }
+    ]
+  },
+  "gcc": {
+    "aliases": [
+      "gcc",
+      "gcc_s",
+      "stdc++",
+      "libstdc++"
+    ],
+    "cpes": [
+      {
+        "product": "gcc",
+        "vendor": "gnu"
+      }
+    ]
+  },
+  "glib": {
+    "aliases": [
+      "glib",
+      "glib-2.0",
+      "gobject-2.0",
+      "gio-2.0",
+      "gmodule-2.0",
+      "gthread-2.0"
+    ],
+    "cpes": [
+      {
+        "product": "glib",
+        "vendor": "gnome"
+      }
+    ]
+  },
+  "glibc": {
+    "aliases": [
+      "glibc",
+      "c",
+      "m",
+      "pthread",
+      "dl",
+      "rt",
+      "resolv"
+    ],
+    "cpes": [
+      {
+        "product": "glibc",
+        "vendor": "gnu"
+      }
+    ]
+  },
+  "gnutls": {
+    "aliases": [
+      "gnutls"
+    ],
+    "cpes": [
+      {
+        "product": "gnutls",
+        "vendor": "gnu"
+      }
+    ]
+  },
+  "googletest": {
+    "aliases": [
+      "googletest",
+      "gtest",
+      "gtest_main",
+      "gmock",
+      "gmock_main",
+      "gtest::gtest"
+    ],
+    "cpes": [
+      {
+        "product": "google_test",
+        "vendor": "google"
+      }
+    ]
+  },
+  "grpc": {
+    "aliases": [
+      "grpc",
+      "grpc++",
+      "gpr",
+      "grpc::grpc",
+      "grpc::grpc++"
+    ],
+    "cpes": [
+      {
+        "product": "grpc",
+        "vendor": "grpc"
+      }
+    ]
+  },
+  "gtk": {
+    "aliases": [
+      "gtk",
+      "gtk+-3.0",
+      "gtk-3",
+      "gtk4",
+      "gdk-3"
+    ],
+    "cpes": [
+      {
+        "product": "gtk",
+        "vendor": "gnome"
+      }
+    ]
+  },
+  "harfbuzz": {
+    "aliases": [
+      "harfbuzz",
+      "harfbuzz-icu",
+      "harfbuzz-subset"
+    ],
+    "cpes": [
+      {
+        "product": "harfbuzz",
+        "vendor": "harfbuzz_project"
+      }
+    ]
+  },
+  "hiredis": {
+    "aliases": [
+      "hiredis",
+      "hiredis_ssl"
+    ],
+    "cpes": [
+      {
+        "product": "hiredis",
+        "vendor": "redis"
+      }
+    ]
+  },
+  "icu": {
+    "aliases": [
+      "icu",
+      "icuuc",
+      "icui18n",
+      "icudata",
+      "icuio",
+      "icu-uc",
+      "icu-i18n",
+      "icu-io"
+    ],
+    "cpes": [
+      {
+        "product": "international_components_for_unicode",
+        "vendor": "icu-project"
+      }
+    ]
+  },
+  "jansson": {
+    "aliases": [
+      "jansson"
+    ],
+    "cpes": [
+      {
+        "product": "jansson",
+        "vendor": "jansson_project"
+      }
+    ]
+  },
+  "json-c": {
+    "aliases": [
+      "json-c"
+    ],
+    "cpes": [
+      {
+        "product": "json-c",
+        "vendor": "json-c_project"
+      }
+    ]
+  },
+  "libarchive": {
+    "aliases": [
+      "libarchive",
+      "archive"
+    ],
+    "cpes": [
+      {
+        "product": "libarchive",
+        "vendor": "libarchive"
+      }
+    ]
+  },
+  "libcap": {
+    "aliases": [
+      "libcap",
+      "cap"
+    ],
+    "cpes": [
+      {
+        "product": "libcap",
+        "vendor": "libcap_project"
+      }
+    ]
+  },
+  "libevent": {
+    "aliases": [
+      "libevent",
+      "event",
+      "event_core",
+      "event_extra",
+      "event_pthreads",
+      "event_openssl"
+    ],
+    "cpes": [
+      {
+        "product": "libevent",
+        "vendor": "libevent_project"
+      }
+    ]
+  },
+  "libffi": {
+    "aliases": [
+      "libffi",
+      "ffi"
+    ],
+    "cpes": [
+      {
+        "product": "libffi",
+        "vendor": "libffi_project"
+      }
+    ]
+  },
+  "libgcrypt": {
+    "aliases": [
+      "libgcrypt",
+      "gcrypt"
+    ],
+    "cpes": [
+      {
+        "product": "libgcrypt",
+        "vendor": "gnupg"
+      }
+    ]
+  },
+  "libgit2": {
+    "aliases": [
+      "libgit2",
+      "git2"
+    ],
+    "cpes": [
+      {
+        "product": "libgit2",
+        "vendor": "libgit2"
+      }
+    ]
+  },
+  "libjpeg-turbo": {
+    "aliases": [
+      "libjpeg-turbo",
+      "jpeg",
+      "turbojpeg",
+      "libjpeg"
+    ],
+    "cpes": [
+      {
+        "product": "libjpeg-turbo",
+        "vendor": "libjpeg-turbo"
+      }
+    ]
+  },
+  "libpcap": {
+    "aliases": [
+      "libpcap",
+      "pcap"
+    ],
+    "cpes": [
+      {
+        "product": "libpcap",
+        "vendor": "tcpdump"
+      }
+    ]
+  },
+  "libpng": {
+    "aliases": [
+      "libpng",
+      "png",
+      "png16",
+      "libpng16",
+      "png::png"
+    ],
+    "cpes": [
+      {
+        "product": "libpng",
+        "vendor": "libpng"
+      }
+    ]
+  },
+  "libressl": {
+    "aliases": [
+      "libressl"
+    ],
+    "cpes": [
+      {
+        "product": "libressl",
+        "vendor": "openbsd"
+      }
+    ]
+  },
+  "libssh": {
+    "aliases": [
+      "libssh",
+      "ssh"
+    ],
+    "cpes": [
+      {
+        "product": "libssh",
+        "vendor": "libssh"
+      }
+    ]
+  },
+  "libssh2": {
+    "aliases": [
+      "libssh2",
+      "ssh2"
+    ],
+    "cpes": [
+      {
+        "product": "libssh2",
+        "vendor": "libssh2"
+      }
+    ]
+  },
+  "libtiff": {
+    "aliases": [
+      "libtiff",
+      "tiff",
+      "libtiff-4",
+      "tiffxx"
+    ],
+    "cpes": [
+      {
+        "product": "libtiff",
+        "vendor": "libtiff"
+      }
+    ]
+  },
+  "libusb": {
+    "aliases": [
+      "libusb",
+      "usb-1.0",
+      "libusb-1.0"
+    ],
+    "cpes": [
+      {
+        "product": "libusb",
+        "vendor": "libusb"
+      }
+    ]
+  },
+  "libuv": {
+    "aliases": [
+      "libuv",
+      "uv",
+      "uv_a"
+    ],
+    "cpes": [
+      {
+        "product": "libuv",
+        "vendor": "libuv"
+      }
+    ]
+  },
+  "libvorbis": {
+    "aliases": [
+      "libvorbis",
+      "vorbis",
+      "vorbisenc",
+      "vorbisfile"
+    ],
+    "cpes": [
+      {
+        "product": "libvorbis",
+        "vendor": "xiph.org"
+      }
+    ]
+  },
+  "libwebp": {
+    "aliases": [
+      "libwebp",
+      "webp",
+      "webpdemux",
+      "webpmux",
+      "sharpyuv"
+    ],
+    "cpes": [
+      {
+        "product": "libwebp",
+        "vendor": "webmproject"
+      }
+    ]
+  },
+  "libxml2": {
+    "aliases": [
+      "libxml2",
+      "xml2",
+      "libxml-2.0",
+      "libxml2::libxml2"
+    ],
+    "cpes": [
+      {
+        "product": "libxml2",
+        "vendor": "xmlsoft"
+      }
+    ]
+  },
+  "libyaml": {
+    "aliases": [
+      "libyaml",
+      "yaml",
+      "yaml-0.1"
+    ],
+    "cpes": [
+      {
+        "product": "libyaml",
+        "vendor": "pyyaml"
+      }
+    ]
+  },
+  "lua": {
+    "aliases": [
+      "lua",
+      "liblua",
+      "lua5.4",
+      "lua5.3",
+      "lua5.2",
+      "lua5.1",
+      "lua-5.4",
+      "lua-5.3"
+    ],
+    "cpes": [
+      {
+        "product": "lua",
+        "vendor": "lua"
+      }
+    ]
+  },
+  "luajit": {
+    "aliases": [
+      "luajit",
+      "luajit-5.1"
+    ],
+    "cpes": [
+      {
+        "product": "luajit",
+        "vendor": "luajit"
+      }
+    ]
+  },
+  "lz4": {
+    "aliases": [
+      "lz4",
+      "liblz4"
+    ],
+    "cpes": [
+      {
+        "product": "lz4",
+        "vendor": "lz4_project"
+      }
+    ]
+  },
+  "mbedtls": {
+    "aliases": [
+      "mbedtls",
+      "mbedcrypto",
+      "mbedx509"
+    ],
+    "cpes": [
+      {
+        "product": "mbed_tls",
+        "vendor": "arm"
+      },
+      {
+        "product": "mbedtls",
+        "vendor": "mbed"
+      }
+    ]
+  },
+  "minizip": {
+    "aliases": [
+      "minizip",
+      "minizip-ng"
+    ],
+    "cpes": [
+      {
+        "product": "minizip-ng",
+        "vendor": "zlib-ng"
+      }
+    ]
+  },
+  "mongoose": {
+    "aliases": [
+      "mongoose"
+    ],
+    "cpes": [
+      {
+        "product": "mongoose",
+        "vendor": "cesanta"
+      }
+    ]
+  },
+  "mosquitto": {
+    "aliases": [
+      "mosquitto",
+      "libmosquitto"
+    ],
+    "cpes": [
+      {
+        "product": "mosquitto",
+        "vendor": "eclipse"
+      }
+    ]
+  },
+  "ncurses": {
+    "aliases": [
+      "ncurses",
+      "ncursesw",
+      "curses",
+      "tinfo"
+    ],
+    "cpes": [
+      {
+        "product": "ncurses",
+        "vendor": "gnu"
+      }
+    ]
+  },
+  "nghttp2": {
+    "aliases": [
+      "nghttp2",
+      "libnghttp2"
+    ],
+    "cpes": [
+      {
+        "product": "nghttp2",
+        "vendor": "nghttp2"
+      }
+    ]
+  },
+  "nlohmann_json": {
+    "aliases": [
+      "nlohmann_json",
+      "nlohmann",
+      "nlohmann_json::nlohmann_json"
+    ],
+    "cpes": [
+      {
+        "product": "json-for-modern-cpp",
+        "vendor": "json-for-modern-cpp_project"
+      }
+    ]
+  },
+  "nspr": {
+    "aliases": [
+      "nspr",
+      "nspr4",
+      "plc4",
+      "plds4"
+    ],
+    "cpes": [
+      {
+        "product": "netscape_portable_runtime",
+        "vendor": "mozilla"
+      }
+    ]
+  },
+  "nss": {
+    "aliases": [
+      "nss",
+      "nss3",
+      "smime3",
+      "ssl3"
+    ],
+    "cpes": [
+      {
+        "product": "network_security_services",
+        "vendor": "mozilla"
+      }
+    ]
+  },
+  "opencv": {
+    "aliases": [
+      "opencv",
+      "opencv4",
+      "opencv_core",
+      "opencv_imgproc",
+      "opencv_highgui",
+      "opencv_imgcodecs",
+      "opencv_videoio"
+    ],
+    "cpes": [
+      {
+        "product": "opencv",
+        "vendor": "opencv"
+      }
+    ]
+  },
+  "openssl": {
+    "aliases": [
+      "openssl",
+      "ssl",
+      "crypto",
+      "libssl",
+      "libcrypto",
+      "openssl::ssl",
+      "openssl::crypto"
+    ],
+    "cpes": [
+      {
+        "product": "openssl",
+        "vendor": "openssl"
+      }
+    ]
+  },
+  "opus": {
+    "aliases": [
+      "opus",
+      "libopus"
+    ],
+    "cpes": [
+      {
+        "product": "opus",
+        "vendor": "opus-codec"
+      }
+    ]
+  },
+  "pcre": {
+    "aliases": [
+      "pcre",
+      "libpcre",
+      "pcrecpp",
+      "pcreposix"
+    ],
+    "cpes": [
+      {
+        "product": "pcre",
+        "vendor": "pcre"
+      }
+    ]
+  },
+  "pcre2": {
+    "aliases": [
+      "pcre2",
+      "pcre2-8",
+      "pcre2-16",
+      "pcre2-32",
+      "libpcre2-8",
+      "pcre2-posix"
+    ],
+    "cpes": [
+      {
+        "product": "pcre2",
+        "vendor": "pcre"
+      }
+    ]
+  },
+  "portaudio": {
+    "aliases": [
+      "portaudio",
+      "portaudio-2.0"
+    ],
+    "cpes": [
+      {
+        "product": "portaudio",
+        "vendor": "portaudio_project"
+      }
+    ]
+  },
+  "protobuf": {
+    "aliases": [
+      "protobuf",
+      "libprotobuf",
+      "protobuf-lite",
+      "protobuf::libprotobuf"
+    ],
+    "cpes": [
+      {
+        "product": "protobuf",
+        "vendor": "google"
+      }
+    ]
+  },
+  "pugixml": {
+    "aliases": [
+      "pugixml"
+    ],
+    "cpes": [
+      {
+        "product": "pugixml",
+        "vendor": "pugixml_project"
+      }
+    ]
+  },
+  "rapidjson": {
+    "aliases": [
+      "rapidjson"
+    ],
+    "cpes": [
+      {
+        "product": "rapidjson",
+        "vendor": "tencent"
+      }
+    ]
+  },
+  "readline": {
+    "aliases": [
+      "readline"
+    ],
+    "cpes": [
+      {
+        "product": "readline",
+        "vendor": "gnu"
+      }
+    ]
+  },
+  "sdl2": {
+    "aliases": [
+      "sdl2",
+      "sdl",
+      "sdl2main",
+      "sdl2::sdl2"
+    ],
+    "cpes": [
+      {
+        "product": "sdl",
+        "vendor": "libsdl"
+      },
+      {
+        "product": "simple_directmedia_layer",
+        "vendor": "libsdl"
+      }
+    ]
+  },
+  "snappy": {
+    "aliases": [
+      "snappy"
+    ],
+    "cpes": [
+      {
+        "product": "snappy",
+        "vendor": "google"
+      }
+    ]
+  },
+  "spdlog": {
+    "aliases": [
+      "spdlog",
+      "spdlog::spdlog"
+    ],
+    "cpes": [
+      {
+        "product": "spdlog",
+        "vendor": "gabime"
+      }
+    ]
+  },
+  "sqlite": {
+    "aliases": [
+      "sqlite",
+      "sqlite3",
+      "sqlite::sqlite3"
+    ],
+    "cpes": [
+      {
+        "product": "sqlite",
+        "vendor": "sqlite"
+      }
+    ]
+  },
+  "tinyxml2": {
+    "aliases": [
+      "tinyxml2"
+    ],
+    "cpes": [
+      {
+        "product": "tinyxml2",
+        "vendor": "tinyxml2_project"
+      }
+    ]
+  },
+  "wolfssl": {
+    "aliases": [
+      "wolfssl"
+    ],
+    "cpes": [
+      {
+        "product": "wolfssl",
+        "vendor": "wolfssl"
+      }
+    ]
+  },
+  "xz": {
+    "aliases": [
+      "xz",
+      "lzma",
+      "liblzma"
+    ],
+    "cpes": [
+      {
+        "product": "xz",
+        "vendor": "tukaani"
+      }
+    ]
+  },
+  "yaml-cpp": {
+    "aliases": [
+      "yaml-cpp"
+    ],
+    "cpes": [
+      {
+        "product": "yaml-cpp",
+        "vendor": "yaml-cpp_project"
+      }
+    ]
+  },
+  "zeromq": {
+    "aliases": [
+      "zeromq",
+      "zmq",
+      "libzmq"
+    ],
+    "cpes": [
+      {
+        "product": "libzmq",
+        "vendor": "zeromq"
+      }
+    ]
+  },
+  "zlib": {
+    "aliases": [
+      "zlib",
+      "z",
+      "libz",
+      "zlib::zlib"
+    ],
+    "cpes": [
+      {
+        "product": "zlib",
+        "vendor": "zlib"
+      }
+    ]
+  },
+  "zstd": {
+    "aliases": [
+      "zstd",
+      "libzstd",
+      "zstandard"
+    ],
+    "cpes": [
+      {
+        "product": "zstandard",
+        "vendor": "facebook"
+      }
+    ]
+  }
+}
