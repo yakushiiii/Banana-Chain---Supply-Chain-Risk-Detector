@@ -1,0 +1,33 @@
+name: Update C/C++ CPE table
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 9 1 */6 *"    # 09:17 UTC on the 1st, every 6 months
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: Rebuild CPE table from NVD
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: python scripts/build_cpe_table.py
+      - name: Open a PR if the table changed
+        uses: peter-evans/create-pull-request@v6
+        with:
+          branch: auto/update-cpe-table
+          title: "chore: update C/C++ CPE table from NVD"
+          body: "Automated refresh from the NVD CPE API. Please review new or removed mappings before merging."
+          commit-message: "chore: update C/C++ CPE table from NVD"
+          add-paths: app/data/c_library_cpes.json
