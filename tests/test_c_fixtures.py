@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 
 from app.schemas import ScanContext
-from app.services.analyzers import MakefileAnalyzer, CMakeAnalyzer
+from app.services.analyzers import CMakeAnalyzer, MakefileAnalyzer
 from app.services.build_detect import detect_build
 
 REPOS = Path(__file__).parent / "fixtures" / "repos"
