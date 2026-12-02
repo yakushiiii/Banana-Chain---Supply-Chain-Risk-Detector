@@ -1,3 +1,4 @@
 {
-    "python.terminal.useEnvFile": true
+    "python.terminal.useEnvFile": true,
+    "cmake.sourceDirectory": "/Users/sofiayakushi/Banana-Chain---Supply-Chain-Risk-Detector/tests/fixtures/cpp-cmake-app"
 }
