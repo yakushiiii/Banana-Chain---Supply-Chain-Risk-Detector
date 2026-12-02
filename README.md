@@ -136,4 +136,4 @@ See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## License
 
-TODO: choose a license 
+See [LICENSE](/LICENSE)
