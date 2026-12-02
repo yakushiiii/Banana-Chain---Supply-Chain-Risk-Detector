@@ -19,7 +19,8 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app import run_grype, run_syft
-from app.api.scans import create_scan, get_session
+from app.api.history import router as history_router
+from app.api.scans import create_and_enqueue_scan, create_scan, get_session
 from app.api.scans import router as scans_router
 from app.pipeline.ingest.url import (
     InvalidRepoUrl,
@@ -28,6 +29,7 @@ from app.pipeline.ingest.url import (
 from app.schemas import ScanContext
 from app.schemas.repo_scan import RepoScanCreate
 from app.services.build_detect import detect_build
+from app.services.build_runner import BuildLimits
 from app.services.clone import CloneError, clone_repo
 from app.services.scan_errors import public_failure_message
 from app.services.scan_logging import redact
@@ -35,6 +37,7 @@ from app.workers.celery_app import celery_app, scan_repository
 
 app = FastAPI(title="Banana Chain: Supply Chain Risk Detector")
 app.include_router(scans_router)
+app.include_router(history_router)
 templates = Jinja2Templates(directory="templates")
 SCAN_UPLOAD_ROOT = Path(tempfile.gettempdir()) / "banana-chain-scans"
 
@@ -200,19 +203,33 @@ def api_scan(
     session: Annotated[Session, Depends(get_session)],
     url: Annotated[str | None, Form()] = None,
     files: Annotated[list[UploadFile] | None, File()] = None,
+    capture_build_deps: Annotated[bool, Form()] = False,
+    cpu_limit: Annotated[float | None, Form()] = None,
+    memory_limit_mb: Annotated[int | None, Form()] = None,
+    timeout_seconds: Annotated[int | None, Form()] = None,
 ):
     files = [f for f in (files or []) if f.filename]
     url = url.strip() if url else None
 
     if not url and not files:
-        raise HTTPException(
-            400, "Enter a URL or upload files."
-        )
+        raise HTTPException(400, "Enter a URL or upload files.")
 
     if url and files:
-        raise HTTPException(
-            400, "Choose either a URL or upload files."
-        )
+        raise HTTPException(400, "Choose either a URL or upload files.")
+
+    overrides = {
+        k: v
+        for k, v in {
+            "cpu_limit": cpu_limit,
+            "memory_limit_mb": memory_limit_mb,
+            "timeout_seconds": timeout_seconds,
+        }.items()
+        if v is not None
+    }
+    try:
+        build_limits = BuildLimits(**overrides).model_dump()
+    except ValidationError as exc:
+        raise HTTPException(422, redact(exc.errors()[0]["msg"])) from exc
 
     # Repository scans use the existing database-backed API.
     if url:
@@ -223,7 +240,15 @@ def api_scan(
                 422, redact(exc.errors()[0]["msg"])
             ) from exc
 
-        accepted = create_scan(request, session)
+        if capture_build_deps:
+            accepted = create_and_enqueue_scan(
+                request,
+                session,
+                capture_build_deps=True,
+                build_limits=build_limits,
+            )
+        else:
+            accepted = create_scan(request, session)
 
         return {
             "scan_id": str(accepted.scan_id),
@@ -242,6 +267,10 @@ def api_scan(
                 None,
                 str(upload_dir),
             ],
+            kwargs={
+                "capture_build_deps": capture_build_deps,
+                "build_limits": build_limits,
+            },
             task_id=str(scan_id),
         )
 

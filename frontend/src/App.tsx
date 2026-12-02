@@ -17,6 +17,8 @@ import {
   terminalStatus,
   type ViewStatus,
 } from "./scanPresentation";
+import { useRoute } from "./Route";
+import HistoryPage from "./HistoryPage";
 
 type Status = "loading" | "ok" | "error";
 type Tab = "github" | "upload";
@@ -87,6 +89,12 @@ export default function App() {
   const [scanStatus, setScanStatus] = useState<ViewStatus | null>(null);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [scanPhase, setScanPhase] = useState<string | null>(null);
+  const route = useRoute();
+
+  const [captureBuildDeps, setCaptureBuildDeps] = useState(false);
+  const [timeoutSeconds, setTimeoutSeconds] = useState("120");
+  const [cpuLimit, setCpuLimit] = useState("1.0");
+  const [memoryLimitMb, setMemoryLimitMb] = useState("1024");
 
   useEffect(() => {
     const check = () =>
@@ -193,10 +201,18 @@ export default function App() {
         ? githubUrl.trim()
         : `${selectedFiles?.length ?? 1} uploaded file(s)`;
     try {
+      const buildOptions = captureBuildDeps
+        ? {
+            captureBuildDeps: true,
+            timeoutSeconds: Number(timeoutSeconds) || undefined,
+            cpuLimit: Number(cpuLimit) || undefined,
+            memoryLimitMb: Number(memoryLimitMb) || undefined,
+          }
+        : {};
       const submission = await scanRepo(
         activeTab === "github"
-          ? { url: githubUrl.trim() }
-          : { files: selectedFiles! },
+          ? { url: githubUrl.trim(), ...buildOptions }
+          : { files: selectedFiles!, ...buildOptions },
       );
       setScannedTarget(target);
 
@@ -221,6 +237,40 @@ export default function App() {
             Software Supply Chain Risk & Vulnerability Detector
           </p>
         </div>
+
+        <nav className="inline-flex rounded-lg bg-gray-200/70 p-1 self-start">
+          <button
+            type="button"
+            onClick={() => {
+              window.location.hash = "#";
+            }}
+            className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-all ${
+              route.page !== "history"
+                ? "bg-white text-gray-900 shadow-xs"
+                : "text-gray-600 hover:text-gray-900"
+            }`}
+          >
+            Scanner
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              window.location.hash = "#history";
+            }}
+            className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-all ${
+              route.page === "history"
+                ? "bg-white text-gray-900 shadow-xs"
+                : "text-gray-600 hover:text-gray-900"
+            }`}
+          >
+            History
+          </button>
+        </nav>
+
+        {route.page === "history" ? (
+          <HistoryPage />
+        ) : (
+          <>
 
         {/* Scan / Upload Section */}
         <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-xs">
@@ -296,6 +346,63 @@ export default function App() {
                     placeholder="https://github.com/user/repository"
                     className="block w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-indigo-500 focus:outline-hidden focus:ring-1 focus:ring-indigo-500"
                   />
+                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-3">
+                    <label className="flex items-start gap-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={captureBuildDeps}
+                        onChange={(e) => setCaptureBuildDeps(e.target.checked)}
+                        disabled={scanning || scanStatus === "unavailable"}
+                        className="mt-0.5 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <span className="text-sm text-gray-800">
+                        <span className="font-medium">Capture C/C++ build dependencies</span>
+                        <span className="block text-xs text-gray-500">
+                          Compiles Make/CMake projects in an isolated sandbox (slower).
+                        </span>
+                      </span>
+                    </label>
+
+                    {captureBuildDeps && (
+                      <div className="grid grid-cols-3 gap-2 pt-1">
+                        <label className="block text-xs text-gray-600">
+                          Timeout (s)
+                          <input
+                            type="number"
+                            min={5}
+                            max={600}
+                            value={timeoutSeconds}
+                            onChange={(e) => setTimeoutSeconds(e.target.value)}
+                            className="mt-1 block w-full rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-900"
+                          />
+                        </label>
+                        <label className="block text-xs text-gray-600">
+                          CPUs
+                          <input
+                            type="number"
+                            step={0.25}
+                            min={0.25}
+                            max={4}
+                            value={cpuLimit}
+                            onChange={(e) => setCpuLimit(e.target.value)}
+                            className="mt-1 block w-full rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-900"
+                          />
+                        </label>
+                        <label className="block text-xs text-gray-600">
+                          Memory (MB)
+                          <input
+                            type="number"
+                            step={128}
+                            min={128}
+                            max={4096}
+                            value={memoryLimitMb}
+                            onChange={(e) => setMemoryLimitMb(e.target.value)}
+                            className="mt-1 block w-full rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-900"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() =>
@@ -523,6 +630,8 @@ export default function App() {
               result={result}
             />
           </div>
+        )}
+          </>
         )}
 
         {/* System Status Section */}

@@ -8,7 +8,12 @@ class ScanQueueError(Exception):
     """The scan job could not be handed to the queue."""
 
 
-def enqueue_scan(scan_id: UUID) -> None:
+def enqueue_scan(
+    scan_id: UUID,
+    *,
+    capture_build_deps: bool = False,
+    build_limits: dict | None = None,
+) -> None:
     """Publish the scan ID, not an entire ORM object, to the configured worker.
 
     The worker must register SCAN_TASK_NAME and load its data from PostgreSQL.
@@ -36,10 +41,17 @@ def enqueue_scan(scan_id: UUID) -> None:
             broker_transport_options={"socket_connect_timeout": 3, "socket_timeout": 3},
             task_publish_retry=False,
         )
+        send_kwargs = {}
+        if capture_build_deps or build_limits is not None:
+            send_kwargs["kwargs"] = {
+                "capture_build_deps": capture_build_deps,
+                "build_limits": build_limits,
+            }
         celery.send_task(
             task_name,
             args=[str(scan_id)],
             task_id=str(scan_id),
+            **send_kwargs,
         )
     except Exception as exc:
         raise ScanQueueError("Could not publish the scan job") from exc

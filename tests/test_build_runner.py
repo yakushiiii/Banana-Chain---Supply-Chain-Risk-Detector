@@ -150,7 +150,7 @@ def test_us_6_t_4_criterion_9_docker_args_are_locked_down():
 
     assert args[:3] == ["docker", "run", "--rm"]
     assert value_after("--network") == "none"
-    assert value_after("--memory") == "2g"
+    assert value_after("--memory") == "2048m"
     assert value_after("--cpus") == "2"
     assert value_after("--pids-limit") == "512"
     assert value_after("--cap-drop") == "ALL"
