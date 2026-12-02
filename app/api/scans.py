@@ -49,10 +49,42 @@ def _find_or_create_project(session: Session, url: str) -> Project:
             raise
         return project
 
+    # Commit first so a worker can read the scan by ID as soon as it receives it.
+def create_and_enqueue_scan(
+    request: RepoScanCreate,
+    session: Session,
+    *,
+    capture_build_deps: bool = False,
+    build_limits: dict | None = None,
+) -> ScanAccepted:
+    url = str(request.repo_url)
+    try:
+        project = _find_or_create_project(session, url)
+        scan = Scan(project_id=project.id, status="queued")
+        session.add(scan)
+        session.commit()
+        session.refresh(scan)
+    except Exception:
+        session.rollback()
+        raise
 
-@router.post(
-    "/scans",
-    response_model=ScanAccepted,
+    try:
+        enqueue_scan(
+            scan.id,
+            capture_build_deps=capture_build_deps,
+            build_limits=build_limits,
+        )
+    except ScanQueueError as exc:
+        scan.status = "failed"
+        scan.error_message = "Scan job could not be queued"
+        scan.finished_at = datetime.now(UTC)
+        session.commit()
+        raise HTTPException(status_code=503, detail="Scan queue unavailable") from exc
+
+    return ScanAccepted(scan_id=scan.id, status=ScanStatus.QUEUED)
+
+
+@router.post("/scans", response_model=ScanAccepted,
     status_code=202,
     summary="Queue a GitHub repository scan",
     responses={
@@ -72,9 +104,7 @@ def _find_or_create_project(session: Session, url: str) -> Project:
     },
 )
 def create_scan(
-    request: Annotated[
-        RepoScanCreate,
-        Body(
+    request: Annotated[RepoScanCreate, Body(
             openapi_examples={
                 "github": {
                     "summary": "Scan a public GitHub repository",
@@ -87,30 +117,7 @@ def create_scan(
     ],
     session: Annotated[Session, Depends(get_session)],
 ) -> ScanAccepted:
-    url = str(request.repo_url)
-    try:
-        project = _find_or_create_project(session, url)
-        scan = Scan(project_id=project.id, status="queued")
-        session.add(scan)
-        session.commit()
-        session.refresh(scan)
-    except Exception:
-        session.rollback()
-        raise
-
-    # Commit first so a worker can read the scan by ID as soon as it receives it.
-    try:
-        enqueue_scan(scan.id)
-    except ScanQueueError as exc:
-        # Avoid leaving an unprocessable job permanently in `queued`.
-        scan.status = "failed"
-        scan.error_message = "Scan job could not be queued"
-        scan.finished_at = datetime.now(UTC)
-        session.commit()
-        raise HTTPException(status_code=503, detail="Scan queue unavailable") from exc
-
-    return ScanAccepted(scan_id=scan.id, status=ScanStatus.QUEUED)
-
+    return create_and_enqueue_scan(request, session)
 
 @router.get(
     "/scans/{scan_id}",
