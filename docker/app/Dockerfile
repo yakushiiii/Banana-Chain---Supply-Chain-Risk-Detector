@@ -19,6 +19,7 @@ COPY --from=grype /grype /usr/local/bin/grype
 COPY requirements.txt .
 
 RUN pip install --no-cache-dir -r requirements.txt
+RUN apt-get update && apt-get install -y docker.io
 
 RUN groupadd --gid 10001 banana \
   && useradd --uid 10001 --gid 10001 --create-home banana \

@@ -19,7 +19,7 @@ from models import Component, Project, Sbom, Scan
 def test_scan_api_project_scan_sbom_polling_with_postgres(engine, monkeypatch):
     repo_url = f"https://github.com/banana-api/issue34-{uuid4().hex}"
     dispatched = []
-    monkeypatch.setattr(scan_api, "enqueue_scan", dispatched.append)
+    monkeypatch.setattr(scan_api, "enqueue_scan", lambda scan_id, **_options: dispatched.append(scan_id))
 
     def session_override():
         with Session(engine) as session:

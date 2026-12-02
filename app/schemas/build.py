@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -22,3 +22,4 @@ class BuildResult(BaseModel):
     commands: list[str] = Field(default_factory=list)
     log_path: str | None = None
     log_tail: str = ""
+    captured_deps: Any | None = None
