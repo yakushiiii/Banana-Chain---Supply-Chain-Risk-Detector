@@ -19,6 +19,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app import run_grype, run_syft
+from app.api.history import router as history_router
 from app.api.scans import create_scan, get_session
 from app.api.scans import router as scans_router
 from app.pipeline.ingest.url import (
@@ -36,6 +37,7 @@ from app.workers.celery_app import celery_app, scan_repository
 
 app = FastAPI(title="Banana Chain: Supply Chain Risk Detector")
 app.include_router(scans_router)
+app.include_router(history_router)
 templates = Jinja2Templates(directory="templates")
 SCAN_UPLOAD_ROOT = Path(tempfile.gettempdir()) / "banana-chain-scans"
 

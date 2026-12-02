@@ -128,11 +128,12 @@ def is_external(path):
     return any(part in VENDOR_DIRS for part in parts) or ".." in parts
 
 def name_from_path(path):
-    parts = Path(path).parts
-    for part in reversed(parts):
+    parsed = Path(path)
+    for part in reversed(parsed.parts):
         if (
             part not in GENERIC_DIRS
             and part not in VENDOR_DIRS
+            and part != parsed.anchor
             and part not in ("/", ".", "..")
             and not part[0].isdigit()
         ):

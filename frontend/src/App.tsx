@@ -17,6 +17,8 @@ import {
   terminalStatus,
   type ViewStatus,
 } from "./scanPresentation";
+import { useRoute } from "./Route";
+import HistoryPage from "./HistoryPage";
 
 type Status = "loading" | "ok" | "error";
 type Tab = "github" | "upload";
@@ -87,6 +89,7 @@ export default function App() {
   const [scanStatus, setScanStatus] = useState<ViewStatus | null>(null);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [scanPhase, setScanPhase] = useState<string | null>(null);
+  const route = useRoute();
 
   const [captureBuildDeps, setCaptureBuildDeps] = useState(false);
   const [timeoutSeconds, setTimeoutSeconds] = useState("120");
@@ -234,6 +237,40 @@ export default function App() {
             Software Supply Chain Risk & Vulnerability Detector
           </p>
         </div>
+
+        <nav className="inline-flex rounded-lg bg-gray-200/70 p-1 self-start">
+          <button
+            type="button"
+            onClick={() => {
+              window.location.hash = "#";
+            }}
+            className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-all ${
+              route.page !== "history"
+                ? "bg-white text-gray-900 shadow-xs"
+                : "text-gray-600 hover:text-gray-900"
+            }`}
+          >
+            Scanner
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              window.location.hash = "#history";
+            }}
+            className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-all ${
+              route.page === "history"
+                ? "bg-white text-gray-900 shadow-xs"
+                : "text-gray-600 hover:text-gray-900"
+            }`}
+          >
+            History
+          </button>
+        </nav>
+
+        {route.page === "history" ? (
+          <HistoryPage />
+        ) : (
+          <>
 
         {/* Scan / Upload Section */}
         <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-xs">
@@ -593,6 +630,8 @@ export default function App() {
               result={result}
             />
           </div>
+        )}
+          </>
         )}
 
         {/* System Status Section */}
