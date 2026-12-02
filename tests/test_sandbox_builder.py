@@ -1,5 +1,8 @@
 from pathlib import Path
 
+import pytest
+
+from app.services import sandbox_builder
 from app.services.build_deps import (
     CapturedBuildDeps,
     LinkedPackage,
@@ -103,3 +106,23 @@ def test_sandbox_build_timeout_enforced(tmp_path: Path):
     assert res.succeeded is False
     assert res.timed_out is True
     assert res.captured_deps is None
+
+@pytest.mark.parametrize(
+    "host_platform,uid,gid,expected",
+    [
+        ("linux", 1000, 1000, ["--user=1000:1000", "--env=HOME=/tmp"]),
+        ("linux", 0, 0, []),
+        ("linux", 1000, 0, []),
+        ("win32", 1000, 1000, []),
+    ],
+)
+def test_sandbox_user_args(monkeypatch, host_platform, uid, gid, expected):
+    monkeypatch.setattr(sandbox_builder, "platform", host_platform)
+    monkeypatch.setattr(
+        sandbox_builder.os, "geteuid", lambda: uid, raising=False
+    )
+    monkeypatch.setattr(
+        sandbox_builder.os, "getegid", lambda: gid, raising=False
+    )
+
+    assert sandbox_builder._sandbox_user_args() == expected
