@@ -1,7 +1,6 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
-from typing import Any, Literal
 
 
 class BuildSystem(BaseModel):

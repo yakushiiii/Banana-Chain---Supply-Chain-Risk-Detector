@@ -10,7 +10,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from app.schemas import BuildResult
-from app.services.build_deps import (IN_CONTAINER_CAPTURE_CMD, collect_build_deps)
+from app.services.build_deps import IN_CONTAINER_CAPTURE_CMD, collect_build_deps
 
 MAX_CPUS = 4.0
 MAX_MEMORY_MB = 4096
