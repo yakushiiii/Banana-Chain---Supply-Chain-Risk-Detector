@@ -101,8 +101,15 @@ export type ScanStatus = {
   error?: string
 }
 
+export type BuildOptions = {
+  captureBuildDeps?: boolean
+  cpuLimit?: number
+  memoryLimitMb?: number
+  timeoutSeconds?: number
+}
+
 export async function scanRepo(
-  input: { url: string } | { files: FileList },
+  input: ({ url: string } | { files: FileList }) & BuildOptions,
 ): Promise<ScanSubmission> {
   const form = new FormData()
 
@@ -112,6 +119,13 @@ export async function scanRepo(
     Array.from(input.files).forEach((f) => {
       form.append('files', f)
     })
+  }
+  
+  if (input.captureBuildDeps) {
+    form.append('capture_build_deps', 'true')
+    if (input.cpuLimit !== undefined) form.append('cpu_limit', String(input.cpuLimit))
+    if (input.memoryLimitMb !== undefined) form.append('memory_limit_mb', String(input.memoryLimitMb))
+    if (input.timeoutSeconds !== undefined) form.append('timeout_seconds', String(input.timeoutSeconds))
   }
 
   const res = await fetch('/api/scan', {

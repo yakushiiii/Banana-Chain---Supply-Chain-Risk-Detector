@@ -20,12 +20,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libsqlite3-dev \
     libxml2-dev \
     libevent-dev \
+    libpsl-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Dedicated non-root user for running untrusted builds
 RUN useradd --create-home --shell /bin/bash --uid 10001 builder \
-    && mkdir -p /workspace \
-    && chown builder:builder /workspace
+    && mkdir -p /src \
+    && chown builder:builder /src
 
 USER builder
-WORKDIR /workspace
+WORKDIR /src
