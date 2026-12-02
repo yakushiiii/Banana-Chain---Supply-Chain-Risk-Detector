@@ -106,6 +106,14 @@ python -m ruff check .
 python -m pytest -q
 ```
 
+## Tool comparison
+
+How Banana Chain compares with Syft and GitHub's Dependency graph and Dependabot:
+
+- [docs/comparison.md](docs/comparison.md): test repos, criteria, summary table and conclusions
+- [docs/syft-comparison.md](docs/syft-comparison.md): Banana Chain vs Syft component counts
+- [docs/github-comparison.md](docs/github-comparison.md): Banana Chain vs GitHub Dependency graph and Dependabot
+
 ## Project structure
 
 ```
@@ -128,4 +136,4 @@ See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## License
 
-TODO: choose a license
+TODO: choose a license 

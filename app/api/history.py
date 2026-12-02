@@ -5,9 +5,9 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.api.scans import get_session
@@ -225,3 +225,28 @@ def get_scan_result(
         "scan_findings": scan_findings,
         "summary": scan.summary,
     }
+
+
+@router.delete(
+    "/scans/{scan_id}",
+    status_code=204,
+    response_class=Response,
+    summary="Delete one finished scan and its owned data",
+    responses={404: {"description": "Scan not found"}, 409: {"description": "Scan is still active"}},
+)
+def delete_scan(
+    scan_id: UUID,
+    session: Annotated[Session, Depends(get_session)],
+) -> Response:
+    # Lock the scan row while checking its state and deleting it. Fail closed
+    # on unknown statuses; intermediate worker phases are not terminal.
+    scan = session.scalar(select(Scan).where(Scan.id == scan_id).with_for_update())
+    if scan is None:
+        raise HTTPException(status_code=404, detail="Scan not found")
+    if STATUS_ALIASES.get(scan.status, scan.status) not in {"completed", "partial", "failed"}:
+        raise HTTPException(status_code=409, detail="An active scan cannot be deleted")
+    # Database foreign keys cascade only through scan-owned rows. Do not
+    # delete projects or shared vulnerability/EPSS records.
+    session.execute(delete(Scan).where(Scan.id == scan_id))
+    session.commit()
+    return Response(status_code=204)
