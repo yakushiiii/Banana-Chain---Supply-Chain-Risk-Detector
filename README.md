@@ -121,7 +121,7 @@ app/               FastAPI app, API routes, schemas, analyzers, and Celery worke
 frontend/          React + TypeScript + Vite dashboard and unit tests
 migrations/        Alembic database migrations
 docker/            Dockerfiles for the app and sandboxed build runner
-scripts/           SBOM and scanner comparison scripts
+scripts/           SBOM comparison and C/C++ CPE table scripts
 docs/              ADRs, API examples, task specs, and images
 tests/             Backend pytest suite and fixture repositories
 docker-compose.yml Multi-service development stack
