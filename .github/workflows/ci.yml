@@ -66,9 +66,6 @@ jobs:
         if: ${{ hashFiles('docker/builder/Dockerfile') != '' }}
         run: docker build -t banana-builder docker/builder
 
-      - name: Build C/C++ sandbox image
-        run: docker build -t banana-builder-c -f docker/builder-c.Dockerfile .
-
       - name: Run backend tests
         run: python -m pytest -q
 
