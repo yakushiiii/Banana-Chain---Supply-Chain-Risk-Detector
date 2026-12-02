@@ -6,11 +6,10 @@ assignee: Rachel
 estimate_hours: 6
 ---
 
-# Description
-
+## Description
 Grype scans the merged SBOM and matches each package against its vulnerability database. Each package receives a security score based on its Grype findings.
 
-## Specs
+## Requirement
 - Create `run_grype.py` next to `run_syft.py`.
 - `scan_sbom(sbom)` writes the CycloneDX SBOM dict to a temp file, runs `grype sbom:<file> -o json`, and returns a flat list of findings (`purl`, `name`, `version`, `vuln_id`, `aliases`, `severity`, `cvss`, `fixed_in`, `fix_state`, `url`) sorted worst severity first.
 - Raise a `GrypeError` if `grype` is missing, times out, exits with an error, or returns invalid JSON. Use a timeout on the subprocess call.
@@ -21,10 +20,10 @@ Grype scans the merged SBOM and matches each package against its vulnerability d
 - Install `grype` wherever `syft` is installed (dev setup docs and the worker image) and pin the version. Run `grype db update` at image build so the first scan doesn't stall.
 - Make sure C/C++ components in the merged SBOM have a `purl` or `cpe`, since `grype` can't match packages without one.
 
-## Summary
+## Specs
 Adds offline unit and worker-integration tests for `app/run_grype.py` (mocking `subprocess.run` with an `autouse` guard so CI needs neither network access nor the `grype` binary) covering report parsing, CVSS/severity sorting, temp-file cleanup, and error handling. Also verifies how `_scan_repository` invokes Grype on the Syft SBOM—including single-retry recovery, `partial` status fallback on persistent failures, and `README.md` setup docs—alongside broader pipeline integration and repository cleanup.
 
-## Requirements
+## Acceptance Criteria
 - CI tests run with no network access and without `grype` installed.
 - A fixture SBOM with a known vulnerable dependency produces at least one finding with the right `purl`, `severity`, and fixed version.
 - A clean SBOM produces an empty list.
